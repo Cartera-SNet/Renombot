@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 886 58" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="g1" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#7ad254"/><stop offset="1" stop-color="#4fbf4f"/></linearGradient>
+    <linearGradient id="t1" gradientUnits="userSpaceOnUse" x1="135" y1="0" x2="886" y2="0">
+      <stop offset="0" stop-color="#06a6ad"/><stop offset=".3" stop-color="#0a9fa8"/><stop offset=".55" stop-color="#13a8ad"/>
+      <stop offset=".8" stop-color="#0e7f99"/><stop offset="1" stop-color="#0c5f85"/>
+    </linearGradient>
+    <linearGradient id="cr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0"/><stop offset="1" stop-color="#ffffff" stop-opacity=".62"/></linearGradient>
+    <linearGradient id="tg" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3ed7d4" stop-opacity=".7"/><stop offset=".7" stop-color="#3ed7d4" stop-opacity=".25"/><stop offset="1" stop-color="#3ed7d4" stop-opacity="0"/></linearGradient>
+  </defs>
+  <path fill="url(#t1)" d="M135,58 C165,38 215,16 245,0 L886,0 L886,58 Z"/>
+  <path fill="url(#tg)" d="M245,0 L886,0 L886,7 C700,9 480,8 240,8 Z"/>
+  <path fill="url(#cr)" d="M325,58 C400,40 480,28 580,26 C650,25 705,30 745,40 C775,47 800,53 820,58 Z"/>
+  <path fill="url(#g1)" d="M40,58 C75,38 115,15 145,0 L245,0 C215,16 165,38 135,58 Z"/>
+</svg>

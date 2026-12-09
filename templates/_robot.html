@@ -1,0 +1,49 @@
+{% macro robot(p) %}
+      <svg class="robotSvg" viewBox="0 -20 120 170" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <radialGradient id="rbHead{{ p }}" cx=".35" cy=".25" r=".9">
+            <stop offset="0" stop-color="#f1fbff"/><stop offset=".45" stop-color="#b6e6f8"/><stop offset="1" stop-color="#6cbfe6"/>
+          </radialGradient>
+          <linearGradient id="rbBody{{ p }}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#9adcf3"/><stop offset="1" stop-color="#4ea9da"/>
+          </linearGradient>
+          <linearGradient id="rbVisor{{ p }}" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#0d3a68"/><stop offset="1" stop-color="#06213f"/>
+          </linearGradient>
+          <radialGradient id="rbBall{{ p }}" cx=".35" cy=".3" r=".8">
+            <stop offset="0" stop-color="#e9fdff"/><stop offset=".5" stop-color="#7fe6f6"/><stop offset="1" stop-color="#2fb9dc"/>
+          </radialGradient>
+          <filter id="rbGlow{{ p }}" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="2.2"/></filter>
+        </defs>
+        <!-- cuerpo (se corta abajo) -->
+        <path d="M24,152 C24,112 40,92 60,92 C80,92 96,112 96,152 Z" fill="url(#rbBody{{ p }})" opacity=".5"/>
+        <rect x="46" y="72" width="28" height="16" rx="6" fill="#58aedb"/>
+        <!-- antena -->
+        <line x1="60" y1="8" x2="60" y2="-4" stroke="#b4eafa" stroke-width="3.2" stroke-linecap="round"/>
+        <circle cx="60" cy="-10" r="7.5" fill="url(#rbBall{{ p }})"/>
+        <!-- orejas -->
+        <rect x="0" y="27" width="16" height="30" rx="8" fill="#86cdee" stroke="#d5f3fd" stroke-width=".7"/>
+        <rect x="104" y="27" width="16" height="30" rx="8" fill="#86cdee" stroke="#d5f3fd" stroke-width=".7"/>
+        <!-- cabeza y visor -->
+        <rect x="11" y="7" width="98" height="66" rx="31" fill="url(#rbHead{{ p }})" stroke="#e3f7ff" stroke-width="1"/>
+        <rect x="21" y="19" width="78" height="44" rx="20" fill="url(#rbVisor{{ p }})" stroke="#6cbfe6" stroke-width=".8"/>
+        <circle cx="44" cy="41" r="9" fill="#3ee6f4" opacity=".55" filter="url(#rbGlow{{ p }})"/>
+        <circle cx="76" cy="41" r="9" fill="#3ee6f4" opacity=".55" filter="url(#rbGlow{{ p }})"/>
+        <circle cx="44" cy="41" r="7.6" fill="#35e0f1"/><circle cx="76" cy="41" r="7.6" fill="#35e0f1"/>
+        <circle cx="46.5" cy="38.5" r="2.2" fill="#fff" opacity=".6"/><circle cx="78.5" cy="38.5" r="2.2" fill="#fff" opacity=".6"/>
+        <rect x="54" y="54" width="12" height="2.8" rx="1.4" fill="#35e0f1" opacity=".85"/>
+        <!-- engranaje: aparece cuando está trabajando -->
+        <g class="gearGroup" opacity="0">
+          <circle cx="60" cy="41" r="15" fill="#06213f" opacity=".78"/>
+          <g class="gear" fill="#ffc94d">
+            <circle cx="60" cy="41" r="6.5"/><circle cx="60" cy="41" r="2.6" fill="#06213f"/>
+            <rect x="58.4" y="28" width="3.2" height="6" rx="1"/><rect x="58.4" y="48" width="3.2" height="6" rx="1"/>
+            <rect x="47" y="39.4" width="6" height="3.2" rx="1"/><rect x="67" y="39.4" width="6" height="3.2" rx="1"/>
+            <g transform="rotate(45,60,41)">
+              <rect x="58.4" y="28" width="3.2" height="6" rx="1"/><rect x="58.4" y="48" width="3.2" height="6" rx="1"/>
+              <rect x="47" y="39.4" width="6" height="3.2" rx="1"/><rect x="67" y="39.4" width="6" height="3.2" rx="1"/>
+            </g>
+          </g>
+        </g>
+      </svg>
+{% endmacro %}

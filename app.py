@@ -1,994 +1,883 @@
 """
-RenomBot · SIS — Backend v3.1 (Optimizado)
-===========================================
-Mejoras aplicadas vs v3.0:
-  - Validación de job_id con regex para evitar path traversal / injection
-  - Límite de tamaño de ZIP individual configurable vía env
-  - log_queue con maxsize para evitar memory leak en jobs lentos
-  - Sanitización de nombres de archivo reforzada (caracteres Unicode peligrosos)
-  - _b2_client_cache se invalida si las credenciales cambian en runtime
-  - Timeout de SSE configurable; heartbeat más robusto con manejo de GeneratorExit
-  - Error handler 413 devuelve JSON siempre (antes fallaba si el cliente esperaba JSON)
-  - _purge_old_jobs ejecuta también al crear jobs, no solo al leerlos
-  - Separación de concerns: validación, procesado y respuesta en funciones pequeñas
-  - Headers de seguridad HTTP añadidos (CSP, X-Content-Type-Options, etc.)
-  - Compatibilidad Python 3.12+: uso explícito de zipfile.Path-free patterns
-  - Documentación de todos los módulos y funciones
+RenomBot · SIS — Servidor v4.0
+==============================
+Qué cambió frente a la v3.x:
+  · Clave de acceso OPCIONAL (variable APP_PASSWORD): sin ella la página abre directo.
+  · Los archivos se suben en TANDAS y se guardan en disco (antes todo iba a memoria
+    y una carpeta con más de ~500 archivos fallaba).
+  · El ZIP se arma AL DESCARGAR y el usuario elige «con guion» o «sin guion».
+    Se puede descargar varias veces y en los dos formatos.
+  · Facturas distintas con el mismo número ya no se mezclan: se avisa y se separan.
+  · Backblaze es opcional (apagado por defecto) y sus copias se borran solas.
+  · Se quitó el SSE (conexiones largas): la pantalla consulta el avance cada segundo.
+
+Para quien mantenga el código: reglas de nombres en naming.py, lectura de ZIP /
+plan / armado en engine.py, y aquí solo rutas, clave y trabajos.
 """
 from __future__ import annotations
 
-import io
-import json
+import hmac
 import logging
 import os
-import queue
 import re
+import shutil
+import tempfile
 import threading
 import time
 import uuid
-import zipfile
-from collections import defaultdict
-from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from collections import defaultdict, deque
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 
-import boto3
-from botocore.config import Config
-from botocore.exceptions import BotoCoreError, ClientError
 from flask import (
     Flask,
     Response,
+    g,
     jsonify,
+    redirect,
     render_template,
     request,
     send_file,
-    stream_with_context,
+    session,
+    url_for,
 )
+from werkzeug.exceptions import HTTPException
+from werkzeug.middleware.proxy_fix import ProxyFix
 
-# ─── Logging ──────────────────────────────────────────────────────────────────
-logging.basicConfig(
-    level=os.environ.get("LOG_LEVEL", "INFO"),
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-)
+import logjson
+
+from engine import Entry, JobTooBig, Limits, Stage, build_zip, ingest_upload, make_plan
+from naming import MODE_CON, MODE_SIN, VALID_MODES, invoice_forms, is_junk_segment
+
+APP_VERSION = "4.2.0"
+
+# ─── Registro (log): una línea JSON por evento; ver docs/railway.md ──────────
+logjson.configurar()
 log = logging.getLogger("renombot")
 
-# ─── App ──────────────────────────────────────────────────────────────────────
+
+def _env_num(nombre: str, defecto: str, conv=int, minimo: float = 0):
+    """Lee un número de una variable de entorno; si está mal escrito, el arranque falla diciendo cuál es."""
+    crudo = os.environ.get(nombre, defecto)
+    try:
+        v = conv(str(crudo).strip())
+        if v < minimo:
+            raise ValueError(f"debe ser {minimo} o más")
+        return v
+    except ValueError as exc:
+        logjson.fallo_arranque(
+            f"la variable {nombre} tiene un valor no válido",
+            f"{nombre}={crudo!r} → {exc}",
+            f"Corrige {nombre} en Railway → Variables (debe ser un número, por ejemplo {defecto}) o bórrala para usar el valor normal.",
+            log=log, variable=nombre)
+
+# ─── Configuración (variables de entorno) ─────────────────────────────────────
+APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
+SECRET_KEY = os.environ.get("SECRET_KEY", "")
+
+MAX_UPLOAD_MB = _env_num("MAX_UPLOAD_MB", "500", minimo=1)      # por archivo subido
+MAX_FILE_MB = _env_num("MAX_FILE_MB", "500", minimo=1)          # por archivo dentro de un ZIP
+MAX_JOB_MB = _env_num("MAX_JOB_MB", "1500", minimo=1)           # total por trabajo
+MAX_ENTRIES = _env_num("MAX_ENTRIES", "20000", minimo=1)
+MAX_JOBS = _env_num("MAX_JOBS", "30", minimo=1)
+JOB_TTL_SEC = _env_num("JOB_TTL_SEC", "1800", minimo=10)         # 30 min sin uso
+ZIP_COMPRESS = _env_num("ZIP_COMPRESS_LEVEL", "6", minimo=0)
+JOBS_DIR = os.environ.get("JOBS_DIR", os.path.join(tempfile.gettempdir(), "renombot_jobs"))
+
+B2_KEY_ID = os.environ.get("B2_KEY_ID", "").strip()
+B2_APP_KEY = os.environ.get("B2_APP_KEY", "").strip()
+B2_BUCKET_NAME = os.environ.get("B2_BUCKET_NAME", "renombot-sis").strip()
+B2_ENDPOINT = os.environ.get("B2_ENDPOINT", "").strip()
+B2_UPLOAD = os.environ.get("B2_UPLOAD", "0") == "1"              # APAGADO por defecto
+B2_RETENTION_HOURS = _env_num("B2_RETENTION_HOURS", "24", conv=float, minimo=0.1)
+_B2_PREFIXES = ("Renombrado_", "FURIPS_")
+
+LIMITS = Limits(
+    max_file_bytes=MAX_FILE_MB * 1024 * 1024,
+    max_job_bytes=MAX_JOB_MB * 1024 * 1024,
+    max_entries=MAX_ENTRIES,
+)
+
+# ─── App Flask ────────────────────────────────────────────────────────────────
 app = Flask(__name__)
-
-# FIX: MAX_CONTENT_LENGTH cubre el caso de uploads gigantes; se deja en 1 GB
-# pero MAX_UPLOAD_MB por job es el control real (ver _collect).
-app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024 * 1024  # 1 GB
-
-# ─── Configuración (env vars) ─────────────────────────────────────────────────
-B2_KEY_ID      = os.environ.get("B2_KEY_ID",      "").strip()
-B2_APP_KEY     = os.environ.get("B2_APP_KEY",      "").strip()
-B2_BUCKET_NAME = os.environ.get("B2_BUCKET_NAME",  "renombot-sis").strip()
-B2_ENDPOINT    = os.environ.get("B2_ENDPOINT",     "").strip()
-
-MAX_UPLOAD_MB  = int(os.environ.get("MAX_UPLOAD_MB",       "500"))
-MAX_JOBS       = int(os.environ.get("MAX_JOBS",            "10"))
-JOB_TTL_SEC    = int(os.environ.get("JOB_TTL_SEC",         "600"))   # 10 min — libera RAM rápido
-ZIP_COMPRESS   = int(os.environ.get("ZIP_COMPRESS_LEVEL",  "6"))
-# FIX NUEVO: límite por archivo interno de ZIP (configurable)
-MAX_FILE_MB    = int(os.environ.get("MAX_FILE_MB",         "500"))
-# FIX NUEVO: maxsize para log_queue; evita memoria ilimitada en jobs largos
-LOG_QUEUE_SIZE = int(os.environ.get("LOG_QUEUE_SIZE",      "2000"))
-# FIX NUEVO: timeout SSE heartbeat
-SSE_TIMEOUT    = int(os.environ.get("SSE_TIMEOUT_SEC",     "20"))
-# MEJORA 3: TTL para URLs pre-firmadas de Backblaze (en segundos)
-B2_PRESIGN_TTL = int(os.environ.get("B2_PRESIGN_TTL",      "3600"))
-
-# FIX: Regex para validar job_id (uuid hex: 32 caracteres hexadecimales)
-_JOB_ID_RE = re.compile(r'^[0-9a-f]{32}$')
-
-# ─── Estado por sesión ────────────────────────────────────────────────────────
-# IMPORTANTE: este estado vive solo en este proceso. El deploy debe correr
-# con un único worker de Gunicorn + varios threads. Ver Procfile.
-_jobs_lock: threading.RLock = threading.RLock()
-_jobs: Dict[str, Dict[str, Any]] = {}
+app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)  # Railway va detrás de un proxy
+# Tope de UNA tanda (el navegador manda varias tandas por trabajo).
+app.config["MAX_CONTENT_LENGTH"] = (MAX_UPLOAD_MB + 100) * 1024 * 1024
+app.config["MAX_FORM_PARTS"] = 5000
+app.config["MAX_FORM_MEMORY_SIZE"] = 8 * 1024 * 1024
+app.config["SECRET_KEY"] = SECRET_KEY or ("renombot-sesion:" + (APP_PASSWORD or "sin-clave"))
+app.config["SESSION_COOKIE_NAME"] = "renombot_sesion"
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = os.environ.get("COOKIE_SECURE", "1") == "1"
+app.config["PERMANENT_SESSION_LIFETIME"] = 12 * 3600
+app.config["TEMPLATES_AUTO_RELOAD"] = False
 
 
-def _purge_old_jobs() -> None:
-    """Elimina jobs no activos con más de JOB_TTL_SEC de antigüedad."""
+def arrancar() -> None:
+    """Comprueba la configuración ANTES de atender a nadie (la llama wsgi.py).
+    Lo que impide funcionar termina el proceso con código 3; lo demás sale como aviso (warn)."""
+    logjson.registrar_secretos_del_entorno()
+    logjson.registrar_secreto(APP_PASSWORD)
+    logjson.registrar_secreto(B2_APP_KEY)
+    # 1) carpeta de trabajo: debe poderse escribir
+    try:
+        os.makedirs(JOBS_DIR, exist_ok=True)
+        prueba = os.path.join(JOBS_DIR, ".prueba")
+        with open(prueba, "w") as f:
+            f.write("ok")
+        os.remove(prueba)
+    except OSError as exc:
+        logjson.fallo_arranque(
+            f"no se puede escribir en la carpeta de trabajo ({JOBS_DIR})", logjson.causa_real(exc),
+            "Revisa la variable JOBS_DIR en Railway: debe ser una carpeta que el programa pueda escribir (por ejemplo /tmp/renombot_jobs).",
+            log=log, variable="JOBS_DIR")
+    # 2) avisos de configuración (no impiden funcionar)
+    partes = {"B2_KEY_ID": B2_KEY_ID, "B2_APP_KEY": B2_APP_KEY, "B2_ENDPOINT": B2_ENDPOINT}
+    faltan = [k for k, v in partes.items() if not v]
+    if faltan and len(faltan) < 3:
+        logjson.aviso_config(log, "Backblaze está a medias: faltan variables, así que las copias de respaldo no funcionan",
+                             f"Agrega en Railway → Variables: {', '.join(faltan)} (o borra las otras B2_ para dejarlo apagado).", faltan=",".join(faltan))
+    if B2_UPLOAD and not b2_configured():
+        logjson.aviso_config(log, "B2_UPLOAD=1 pero Backblaze no está configurado: no se guardarán copias",
+                             "Define B2_KEY_ID, B2_APP_KEY y B2_ENDPOINT en Railway → Variables, o pon B2_UPLOAD=0.")
+    if not _auth_on():
+        logjson.aviso_config(log, "Sin clave de acceso (APP_PASSWORD no está definida): cualquiera con el enlace puede usar la herramienta",
+                             "Si no debe ser pública, crea la variable APP_PASSWORD en Railway → Variables.")
+    elif not SECRET_KEY:
+        logjson.aviso_config(log, "No hay SECRET_KEY: las sesiones se firman con una clave derivada de APP_PASSWORD",
+                             "Crea SECRET_KEY en Railway → Variables con un texto largo y al azar.")
+    if app.config["SESSION_COOKIE_SECURE"] is False:
+        logjson.aviso_config(log, "COOKIE_SECURE=0: la cookie de sesión viaja sin cifrar", "En Railway déjala sin definir (solo se apaga en pruebas locales).")
+    logjson.instalar_ganchos(log)
+    log.info("RenomBot SIS v%s listo", APP_VERSION, extra={"jobs_dir": JOBS_DIR,
+             "b2": "activado" if (B2_UPLOAD and b2_configured()) else ("sin copias" if b2_configured() else "apagado"),
+             "clave_de_acceso": "sí" if _auth_on() else "no"})
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  TRABAJOS (cada trabajo = una carga de carpetas/ZIP de un bot)
+# ═════════════════════════════════════════════════════════════════════════════
+_JOB_ID_RE = re.compile(r"^[0-9a-f]{32}$")
+_jobs_lock = threading.RLock()
+_jobs: Dict[str, "Job"] = {}
+_build_slots = threading.Semaphore(2)    # máximo 2 ZIP armándose a la vez (cuida CPU y disco)
+
+
+class Job:
+    def __init__(self, kind: str):
+        self.id = uuid.uuid4().hex
+        self.kind = kind                                   # "renom" | "furips"
+        self.stage = Stage(os.path.join(JOBS_DIR, self.id), LIMITS)
+        self.created = time.time()
+        self.last_active = time.time()
+        self.lock = threading.RLock()
+        self.logs: List[dict] = []
+        self.errors = 0
+        self.summary: Optional[dict] = None
+        self.outputs: Dict[str, dict] = {}                 # modo → {status, progress, size, path, error}
+
+    # --- estado ---
+    def touch(self) -> None:
+        self.last_active = time.time()
+
+    def building(self) -> bool:
+        with self.lock:
+            return any(o.get("status") == "building" for o in self.outputs.values())
+
+    def add_log(self, msg: str, tipo: str = "info") -> None:
+        with self.lock:
+            if tipo == "error":
+                self.errors += 1
+            if len(self.logs) >= 4000:
+                del self.logs[:500]
+            self.logs.append({"ts": datetime.now().strftime("%H:%M:%S"), "msg": msg, "tipo": tipo})
+
+    def log_since(self, n: int) -> tuple[list, int]:
+        with self.lock:
+            return self.logs[n:], len(self.logs)
+
+    def clear_outputs(self) -> None:
+        with self.lock:
+            self.outputs = {}
+            self.summary = None
+        shutil.rmtree(self.stage.out_dir, ignore_errors=True)
+        os.makedirs(self.stage.out_dir, exist_ok=True)
+
+    def destroy(self) -> None:
+        self.stage.destroy()
+
+
+def _valid_id(job_id: str) -> bool:
+    return bool(job_id and _JOB_ID_RE.match(job_id))
+
+
+def _get_job(job_id: str) -> Optional[Job]:
+    if not _valid_id(job_id):
+        return None
+    with _jobs_lock:
+        j = _jobs.get(job_id)
+    if j:
+        j.touch()
+    return j
+
+
+def _purge_jobs(force_oldest: bool = False) -> None:
+    """Borra del disco los trabajos sin uso. Nunca toca los que se están armando."""
     now = time.time()
     with _jobs_lock:
         stale = [
             jid for jid, j in _jobs.items()
-            if not j["running"] and (now - j["created"]) > JOB_TTL_SEC
+            if not j.building() and (now - j.last_active) > JOB_TTL_SEC
         ]
-        for jid in stale:
-            log.info("Purgando job expirado: %s", jid[:8])
-            del _jobs[jid]
+        if force_oldest and not stale:
+            idle = sorted((j for j in _jobs.values() if not j.building()), key=lambda x: x.last_active)
+            stale = [j.id for j in idle[:1]]
+        removed = [_jobs.pop(jid) for jid in stale]
+    for j in removed:
+        log.info("Trabajo vencido borrado: %s", j.id[:8])
+        j.destroy()
 
 
-def _new_job() -> str:
-    """Crea un nuevo job y devuelve su ID."""
-    _purge_old_jobs()
-    job_id = uuid.uuid4().hex
-    with _jobs_lock:
-        _jobs[job_id] = {
-            # FIX: maxsize evita que un job con SSE caído acumule mensajes sin límite
-            "log_queue": queue.Queue(maxsize=LOG_QUEUE_SIZE),
-            "running":   False,
-            "done":      False,
-            "zip_bytes": None,
-            "b2_url":    None,   # URL de descarga directa en Backblaze (presigned)
-            "created":   time.time(),
-            "error":     None,
-        }
-    return job_id
-
-
-def _validate_job_id(job_id: str) -> bool:
-    """Valida que job_id sea un UUID hex legítimo. Previene injection."""
-    return bool(job_id and _JOB_ID_RE.match(job_id))
-
-
-def _get_job(job_id: str) -> Optional[Dict[str, Any]]:
-    """
-    Devuelve el dict de un job o None si no existe o el ID es inválido.
-    FIX: valida el formato del ID antes de buscar (evita key lookups con datos
-    arbitrarios del usuario).
-    """
-    if not _validate_job_id(job_id):
-        return None
-    with _jobs_lock:
-        return _jobs.get(job_id)
-
-
-def _job_log(job_id: str, msg: str, tipo: str = "info") -> None:
-    """
-    Encola un mensaje de log para el job.
-    FIX: usa put_nowait y captura queue.Full en lugar de dejarlo fallar
-    silenciosamente; ahora registra la condición en el logger del servidor.
-    """
+def _job_or_error(job_id: str):
     j = _get_job(job_id)
     if j is None:
-        return
-    ts = datetime.now().strftime("%H:%M:%S")
-    try:
-        j["log_queue"].put_nowait({"ts": ts, "msg": msg, "tipo": tipo})
-    except queue.Full:
-        log.warning("log_queue lleno para job %s — mensaje descartado: %s", job_id[:8], msg[:80])
+        return None, (jsonify({
+            "error": "Tu trabajo ya no está en el servidor (pasó mucho tiempo sin usarlo o el servidor se reinició). "
+                     "Vuelve a cargar tus carpetas.",
+            "expired": True,
+        }), 410)
+    return j, None
 
 
-# ─── Cliente B2 (lazy + cacheado) ────────────────────────────────────────────
-_b2_lock   = threading.Lock()
+# ═════════════════════════════════════════════════════════════════════════════
+#  BACKBLAZE B2 (opcional)
+# ═════════════════════════════════════════════════════════════════════════════
+_b2_lock = threading.Lock()
 _b2_client: Optional[Any] = None
-_b2_creds  = (B2_KEY_ID, B2_APP_KEY, B2_ENDPOINT)   # snapshot al inicio
 
 
-def _get_b2_client():
-    """
-    Devuelve el cliente boto3 cacheado o None si B2 no está configurado.
-    FIX: guarda snapshot de credenciales para detectar cambios en runtime
-    (útil si se recargan env vars sin reiniciar el proceso).
-    """
-    global _b2_client, _b2_creds
-    if not all([B2_KEY_ID, B2_APP_KEY, B2_ENDPOINT]):
-        return None
-    current_creds = (B2_KEY_ID, B2_APP_KEY, B2_ENDPOINT)
-    with _b2_lock:
-        if _b2_client is None or _b2_creds != current_creds:
-            _b2_creds = current_creds
-            try:
-                _b2_client = boto3.client(
-                    "s3",
-                    endpoint_url=f"https://{B2_ENDPOINT}",
-                    aws_access_key_id=B2_KEY_ID,
-                    aws_secret_access_key=B2_APP_KEY,
-                    config=Config(
-                        signature_version="s3v4",
-                        connect_timeout=10,
-                        read_timeout=30,
-                        retries={"max_attempts": 3, "mode": "standard"},
-                    ),
-                )
-                log.info("Cliente B2 creado/actualizado")
-            except Exception as exc:
-                log.error("No se pudo crear cliente B2: %s", exc)
-                _b2_client = None
-        return _b2_client
-
-
-def _b2_configured() -> bool:
-    """Indica si las variables de entorno de B2 están todas presentes."""
+def b2_configured() -> bool:
     return bool(B2_KEY_ID and B2_APP_KEY and B2_ENDPOINT)
 
 
-def _b2_upload_and_get_url(
-    job_id: str, zip_bytes: bytes, zip_name: str
-) -> Optional[str]:
-    """
-    Sube el ZIP a Backblaze B2 y devuelve una URL de descarga directa (presigned).
-    La URL es válida por 7 días (604800 segundos, máximo que permite B2).
-    Devuelve None si B2 no está configurado o si falla la subida.
-    """
-    client = _get_b2_client()
-    if client is None:
+def _get_b2():
+    global _b2_client
+    if not b2_configured():
         return None
-    try:
-        client.put_object(
-            Bucket=B2_BUCKET_NAME,
-            Key=zip_name,
-            Body=zip_bytes,
-            ContentType="application/zip",
-        )
-        # Generar URL de descarga directa presigned (7 días = máximo de B2)
-        url = client.generate_presigned_url(
-            "get_object",
-            Params={
-                "Bucket": B2_BUCKET_NAME,
-                "Key": zip_name,
-                "ResponseContentDisposition": f'attachment; filename="{zip_name}"',
-            },
-            ExpiresIn=604800,  # 7 días
-        )
-        log.info("B2 presigned URL generada para %s", zip_name)
-        return url
-    except (ClientError, BotoCoreError) as exc:
-        log.warning("Error subiendo a B2 (%s): %s", zip_name, exc)
-        return None
-    except Exception as exc:
-        log.exception("Error inesperado subiendo a B2 (%s)", zip_name)
-        return None
-
-
-# ─── Helpers de renombrado ────────────────────────────────────────────────────
-_JUNK_NAMES = frozenset({
-    "downloads", "descargas", "temp", "tmp", "desktop", "documents",
-})
-
-# FIX: caracteres ilegales en Windows (extendido con rangos de control Unicode)
-_WIN_ILLEGAL = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
-
-
-def _folder_name_from(name: str) -> str:
-    """
-    Extrae el nombre de carpeta destino desde el nombre de archivo.
-    Ejemplo: '668505-34-7259802.zip'  →  '7259802'
-    """
-    stem = name
-    if stem.lower().endswith(".zip"):
-        stem = stem[:-4]
-    parts = stem.split("-")
-    return parts[-1] if len(parts) > 1 else stem
-
-
-def _is_junk_segment(s: str) -> bool:
-    """Detecta segmentos de ruta que deben descartarse al reorganizar."""
-    if not s or s in (".", ".."):
-        return True
-    low = s.lower()
-    if low.startswith("descargamasiva-"):
-        return True
-    if s.isdigit() and len(s) >= 8:   # timestamps tipo 202605291006
-        return True
-    if low in _JUNK_NAMES:
-        return True
-    return False
-
-
-def _safe_filename_segment(p: str) -> str:
-    """
-    Sanitiza un único segmento de ruta.
-    FIX: usa regex en lugar de bucle de caracteres —más eficiente y completo.
-    Reemplaza caracteres ilegales en Windows y strips espacios.
-    """
-    p = p.strip()
-    p = _WIN_ILLEGAL.sub("_", p)
-    # Evitar nombres reservados de Windows (CON, PRN, AUX, NUL, COM1-9, LPT1-9)
-    # Añadir sufijo para que no rompan la extracción en Windows
-    _WIN_RESERVED = re.compile(
-        r'^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\..*)?$', re.IGNORECASE
-    )
-    if _WIN_RESERVED.match(p):
-        p = "_" + p
-    return p
-
-
-def _safe_path(path: str) -> str:
-    """
-    Sanitiza una ruta completa para uso seguro dentro del ZIP:
-    - Normaliza separadores
-    - Elimina path traversal (..)
-    - Sanitiza cada segmento individualmente
-    FIX: ahora usa _safe_filename_segment en cada parte.
-    """
-    path = path.replace("\\", "/")
-    parts = []
-    for p in path.split("/"):
-        p = _safe_filename_segment(p)
-        if not p or p in (".", ".."):
-            continue
-        parts.append(p)
-    return "/".join(parts)
-
-
-def _unpack_zip_bytes(
-    data: bytes, zip_filename: str, job_id: str
-) -> List[Tuple[str, bytes]]:
-    """
-    Descomprime un ZIP y produce rutas equivalentes a subir la carpeta directamente.
-
-    Soporta 4 estructuras de ZIP:
-
-      Caso A — archivo suelto en la raíz:
-          archivo.pdf  →  <stem_zip>/archivo.pdf
-
-      Caso B — carpeta/archivo (2 niveles):
-          668505-34-7259802/doc.pdf  →  668505-34-7259802/doc.pdf
-
-      Caso C — raíz/carpeta/archivo (3+ niveles):
-          3208/668505-34-7259802/doc.pdf  →  668505-34-7259802/doc.pdf
-
-      Caso D — ZIP de ZIPs (estructura real del usuario):
-          668505-34-7259802.zip  (ZIP interno con doc.pdf, doc.xml)
-          →  668505-34-7259802/doc.pdf
-          →  668505-34-7259802/doc.xml
-
-    En todos los casos _run_bot recibe <carpeta_factura>/<archivo>
-    y aplica el renombrado → solo queda el número de factura.
-    """
-    results: List[Tuple[str, bytes]] = []
-    max_file_bytes = MAX_FILE_MB * 1024 * 1024
-
-    zip_stem = zip_filename[:-4] if zip_filename.lower().endswith(".zip") else zip_filename
-
-    try:
-        with zipfile.ZipFile(io.BytesIO(data)) as zf:
-            entries = [i for i in zf.infolist() if not i.is_dir()]
-            if not entries:
-                _job_log(job_id, f"  ⚠ {zip_filename}: ZIP vacío", "warn")
-                return results
-
-            for info in entries:
-                # Protección zip-bomb
-                if info.compress_size > 0:
-                    ratio = info.file_size / max(info.compress_size, 1)
-                    if ratio > 100:
-                        _job_log(job_id, f"  ⚠ Ratio sospechoso ({ratio:.0f}x): {info.filename[:60]}", "warn")
-                        continue
-
-                if info.file_size > max_file_bytes:
-                    _job_log(job_id, f"  ⚠ Demasiado grande ({info.file_size//1024//1024} MB): {info.filename[:60]}", "warn")
-                    continue
-
-                # Codificación
-                try:
-                    raw_name = info.filename
-                except UnicodeDecodeError:
-                    raw_name = info.filename.encode("cp437").decode("latin-1")
-
-                raw  = _safe_path(raw_name)
-                name = raw.split("/")[-1] if "/" in raw else raw
-
-                # ── CASO D: entrada es un ZIP interno → descomprimir recursivamente
-                if name.lower().endswith(".zip"):
-                    try:
-                        inner_data = zf.read(info)
-                        inner_zip  = zipfile.ZipFile(io.BytesIO(inner_data))
-                        # Usar el stem del ZIP interno como nombre de carpeta
-                        inner_stem = name[:-4]  # ej: 668505-34-7259802
-                        inner_entries = [e for e in inner_zip.infolist() if not e.is_dir()]
-                        for ie in inner_entries:
-                            if ie.file_size > max_file_bytes:
-                                _job_log(job_id, f"  ⚠ Demasiado grande en ZIP interno: {ie.filename[:50]}", "warn")
-                                continue
-                            try:
-                                ie_name = ie.filename.split("/")[-1] if "/" in ie.filename else ie.filename
-                                results.append((f"{inner_stem}/{ie_name}", inner_zip.read(ie)))
-                            except Exception as exc:
-                                _job_log(job_id, f"  ✗ Lectura ZIP interno ({ie.filename[:40]}): {exc}", "error")
-                    except zipfile.BadZipFile:
-                        # No era un ZIP real, tratarlo como archivo normal
-                        _job_log(job_id, f"  ⚠ {name}: no es un ZIP válido, ignorado", "warn")
-                    except Exception as exc:
-                        _job_log(job_id, f"  ✗ Error en ZIP interno {name}: {exc}", "error")
-                    continue  # ← siguiente entrada del ZIP externo
-
-                # ── Casos A / B / C: archivo normal ──────────────────────────
-                parts = [p for p in raw.split("/") if p]
-                if not parts:
-                    continue
-
-                if len(parts) == 1:
-                    # Caso A: archivo suelto
-                    final_parts = [zip_stem, parts[0]]
-                elif len(parts) == 2:
-                    # Caso B: ya correcto
-                    final_parts = parts
-                else:
-                    # Caso C: eliminar carpeta raíz
-                    final_parts = parts[1:]
-
-                middle  = [p for p in final_parts[:-1] if not _is_junk_segment(p)]
-                cleaned = middle + [final_parts[-1]]
-                if not cleaned:
-                    continue
-
-                try:
-                    results.append(("/".join(cleaned), zf.read(info)))
-                except Exception as exc:
-                    _job_log(job_id, f"  ✗ Lectura fallida ({info.filename[:50]}): {exc}", "error")
-
-        _job_log(job_id, f"  ZIP {zip_filename} → {len(results)} archivos extraídos", "ok")
-
-    except zipfile.BadZipFile:
-        _job_log(job_id, f"  ✗ {zip_filename}: ZIP inválido o corrupto", "error")
-    except Exception as exc:
-        log.exception("Error descomprimiendo %s", zip_filename)
-        _job_log(job_id, f"  ✗ {zip_filename}: {exc}", "error")
-
-    return results
-
-
-def _collect(
-    uploaded_files, job_id: str = ""
-) -> Tuple[List[Tuple[str, bytes]], List[str]]:
-    """
-    Procesa los archivos del request y devuelve (items, warnings).
-    FIX: valida que el índice del campo (idx) sea numérico para evitar
-    procesado de campos inyectados con nombres arbitrarios.
-    FIX: limit de 1000 archivos por campo para evitar DoS por enumeración.
-    """
-    items: List[Tuple[str, bytes]] = []
-    warnings: List[str] = []
-    max_bytes = MAX_UPLOAD_MB * 1024 * 1024
-    seen_indices: set = set()
-
-    for key in uploaded_files:
-        if not key.startswith("file_"):
-            continue
-
-        # FIX: idx debe ser numérico (evita inyección via campo "file_../../etc")
-        idx = key[5:]
-        if not idx.isdigit():
-            log.warning("Índice de campo no numérico ignorado: %s", key)
-            continue
-
-        # FIX: evitar duplicados de índice
-        if idx in seen_indices:
-            continue
-        seen_indices.add(idx)
-
-        fs = uploaded_files[key]
-
-        try:
-            data = fs.read()
-        except Exception as exc:
-            warnings.append(f"{fs.filename}: error de lectura ({exc})")
-            continue
-
-        if len(data) > max_bytes:
-            warnings.append(
-                f"{fs.filename}: excede {MAX_UPLOAD_MB} MB "
-                f"({len(data) / 1024 / 1024:.1f} MB)"
+    with _b2_lock:
+        if _b2_client is None:
+            import boto3
+            from botocore.config import Config
+            _b2_client = boto3.client(
+                "s3",
+                endpoint_url=f"https://{B2_ENDPOINT}",
+                aws_access_key_id=B2_KEY_ID,
+                aws_secret_access_key=B2_APP_KEY,
+                config=Config(signature_version="s3v4", connect_timeout=10, read_timeout=60,
+                              retries={"max_attempts": 3, "mode": "standard"}),
             )
-            continue
-
-        # FIX: strips de comillas y espacios en nombre y path
-        fs_name  = (fs.filename or "").strip('"').strip()
-        path_raw = request.form.get(f"path_{idx}", fs_name).strip('"').strip()
-
-        # FIX: limitar longitud de path_raw para evitar procesado de cadenas enormes
-        if len(path_raw) > 4096:
-            path_raw = path_raw[:4096]
-
-        path_norm  = _safe_path(path_raw)
-        path_parts = [p for p in path_norm.split("/") if p]
-        last_seg   = path_parts[-1] if path_parts else fs_name
-
-        is_zip = (
-            fs_name.lower().endswith(".zip")
-            or last_seg.lower().endswith(".zip")
-        )
-
-        if is_zip:
-            zip_name = fs_name if fs_name.lower().endswith(".zip") else last_seg
-            unpacked = _unpack_zip_bytes(data, zip_name, job_id)
-            if not unpacked:
-                warnings.append(f"{zip_name}: sin archivos válidos tras extraer")
-            items.extend(unpacked)
-        else:
-            clean = [p for p in path_parts if not _is_junk_segment(p)]
-            if not clean:
-                continue
-            root = clean[0]
-            if "-" in root:
-                clean[0] = _folder_name_from(root)
-            items.append(("/".join(clean), data))
-
-    return items, warnings
+        return _b2_client
 
 
-# ─── Worker principal ─────────────────────────────────────────────────────────
-def _run_bot(job_id: str, items: List[Tuple[str, bytes]]) -> None:
-    """
-    Empaqueta los archivos en un ZIP en memoria y opcionalmente sube a B2.
-    FIX: el ZIP se construye sobre un BytesIO preasignado para evitar
-    múltiples reallocations en archivos grandes.
-    FIX: sOk se calcula correctamente contando entradas únicas en ok_roots.
-    """
-    j = _get_job(job_id)
-    if j is None:
-        return
-
-    j["running"]   = True
-    j["done"]      = False
-    j["zip_bytes"] = None
-    j["error"]     = None
-
+def _b2_backup(path: str, key: str) -> bool:
+    """Sube el ZIP desde disco (sin cargarlo en memoria). Nunca rompe la descarga."""
+    client = _get_b2()
+    if client is None:
+        return False
     try:
-        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        _job_log(job_id, "─────────────────────────────────", "head")
-        _job_log(job_id, f"Inicio: {ts}", "head")
-        _job_log(job_id, f"Archivos totales: {len(items)}", "info")
-        _job_log(job_id, "─────────────────────────────────", "head")
-
-        if not items:
-            _job_log(job_id, "Sin archivos para procesar.", "warn")
-            return
-
-        # ── Normalizar paths ──────────────────────────────────────────────────
-        # El nombre de factura puede estar en cualquier nivel de la ruta:
-        #   Carpeta directa:        7259802/archivo.pdf          (ya OK por _collect)
-        #   ZIP plano:              668505-34-7259802/archivo.pdf (nivel 1)
-        #   Carpeta con raíz extra: MiLote/668505-34-7259802/a.pdf (nivel 2)
-        #
-        # Solución: recorrer TODOS los segmentos y aplicar _folder_name_from
-        # a cualquiera que tenga el patrón con guiones. El archivo (último) no se toca.
-
-        def _normalize_path(path: str) -> str:
-            parts = [p for p in path.split("/") if p]
-            for i in range(len(parts) - 1):   # nunca tocar el último (es el archivo)
-                if "-" in parts[i]:
-                    parts[i] = _folder_name_from(parts[i])
-            return "/".join(parts)
-
-        items = [(_normalize_path(path), data) for path, data in items]
-
-        # Construir rename_map — solo resuelve colisiones (ya todo normalizado)
-        root_count: Dict[str, int] = defaultdict(int)
-        for path, _ in items:
-            root_count[path.split("/")[0]] += 1
-
-        used: set = set()
-        rename_map: Dict[str, str] = {}
-        for root in sorted(root_count):
-            new_root = root
-            if new_root in used:
-                c = 1
-                while f"{new_root}-{c}" in used:
-                    c += 1
-                new_root = f"{new_root}-{c}"
-                _job_log(job_id, f"  Duplicado resuelto: {root} → {new_root}", "warn")
-            used.add(new_root)
-            rename_map[root] = new_root
-
-        # Empaquetar ZIP en memoria
-        buf = io.BytesIO()
-        ok = 0
-        ok_roots: Dict[str, int] = defaultdict(int)
-
-        with zipfile.ZipFile(
-            buf, "w", zipfile.ZIP_DEFLATED, compresslevel=ZIP_COMPRESS
-        ) as zout:
-            for path, data in sorted(items, key=lambda x: x[0]):
-                root     = path.split("/")[0]
-                new_root = rename_map.get(root, root)
-                new_path = new_root + path[len(root):]
-                try:
-                    zout.writestr(new_path, data)
-                    ok_roots[new_root] += 1
-                    ok += 1
-                except Exception as exc:
-                    _job_log(job_id, f"  ✗ {new_path[:80]}: {exc}", "error")
-
-        for root_name, count in sorted(ok_roots.items()):
-            plural = "s" if count != 1 else ""
-            _job_log(job_id, f"  ✓ {root_name}/ ({count} archivo{plural})", "ok")
-
-        buf.seek(0)
-        j["zip_bytes"] = buf.getvalue()
-
-        # Subida a Backblaze B2 + URL de descarga directa
-        ts2      = datetime.now().strftime("%Y%m%d_%H%M%S")
-        zip_name = f"Renombrado_{ts2}_{job_id[:6]}.zip"
-        b2_url   = _b2_upload_and_get_url(job_id, j["zip_bytes"], zip_name)
-        if b2_url:
-            j["b2_url"] = b2_url
-            _job_log(job_id, f"  ↑ Subido a Backblaze: {zip_name}", "ok")
-        elif _b2_configured():
-            _job_log(job_id, "  ⚠ Backblaze falló — descarga local disponible", "warn")
-
-        _job_log(job_id, "─────────────────────────────────", "head")
-        _job_log(job_id, f"Listo: {ok} archivos en {len(ok_roots)} carpetas", "head")
-
-    except Exception as exc:
-        log.exception("Error fatal en _run_bot")
-        j["error"] = str(exc)
-        _job_log(job_id, f"ERROR fatal: {exc}", "error")
-    finally:
-        j["done"]    = True
-        j["running"] = False
-        # Sentinel SSE: el frontend reacciona a este mensaje
-        _job_log(job_id, "__JOB_FINISHED__", "system")
+        client.upload_file(path, B2_BUCKET_NAME, key, ExtraArgs={"ContentType": "application/zip"})
+        return True
+    except Exception as exc:  # noqa: BLE001
+        c = logjson.clasificar_integracion(exc)
+        logjson.registrar_error(log, "No se pudo guardar la copia de respaldo en Backblaze", exc,
+                                nivel=logging.WARNING if c["tipo"] == "clave_rechazada" else logging.ERROR,
+                                integration="backblaze", operacion="subir", archivo=key, tipo=c["tipo"], http_proveedor=c["status"], code=c["code"], hint=c["hint"])
+        return False
 
 
-# ─── Limpieza B2 en background ────────────────────────────────────────────────
+def _b2_list() -> List[dict]:
+    client = _get_b2()
+    out: List[dict] = []
+    if client is None:
+        return out
+    for page in client.get_paginator("list_objects_v2").paginate(Bucket=B2_BUCKET_NAME):
+        for obj in page.get("Contents", []):
+            if obj["Key"].startswith(_B2_PREFIXES):
+                out.append(obj)
+    return out
+
+
+def _b2_delete_keys(keys: List[str]) -> tuple[int, List[str]]:
+    client = _get_b2()
+    deleted, errors = 0, []
+    for i in range(0, len(keys), 500):
+        chunk = [{"Key": k} for k in keys[i:i + 500]]
+        resp = client.delete_objects(Bucket=B2_BUCKET_NAME, Delete={"Objects": chunk, "Quiet": False})
+        deleted += len(resp.get("Deleted", []))
+        errors += [f"{e.get('Key')}: {e.get('Message')}" for e in resp.get("Errors", [])]
+    return deleted, errors
+
+
+def _b2_sweep() -> None:
+    """Borra copias con más de B2_RETENTION_HOURS horas."""
+    if not b2_configured():
+        return
+    try:
+        limit = datetime.now(timezone.utc).timestamp() - B2_RETENTION_HOURS * 3600
+        old = [o["Key"] for o in _b2_list() if o["LastModified"].timestamp() < limit]
+        if old:
+            n, _ = _b2_delete_keys(old)
+            log.info("Backblaze: %d copia(s) vencida(s) borrada(s)", n)
+    except Exception as exc:  # noqa: BLE001
+        c = logjson.clasificar_integracion(exc)
+        logjson.registrar_error(log, "Backblaze: no se pudo limpiar copias vencidas", exc, nivel=logging.WARNING,
+                                integration="backblaze", operacion="limpiar", tipo=c["tipo"], http_proveedor=c["status"], code=c["code"], hint=c["hint"])
+
+
 _b2_clear_status: Dict[str, Any] = {"running": False, "last_result": None}
 _b2_clear_lock = threading.Lock()
 
 
 def _do_clear_b2() -> None:
-    """
-    Elimina todos los objetos del bucket B2 en background.
-    FIX: el fallback de borrado uno a uno ahora loguea la excepción real
-    del batch para facilitar debugging.
-    """
     with _b2_clear_lock:
-        _b2_clear_status["running"]     = True
-        _b2_clear_status["last_result"] = None
-
-    deleted: List[str] = []
-    errors:  List[str] = []
-    client = _get_b2_client()
-
-    if client is None:
-        with _b2_clear_lock:
-            _b2_clear_status["running"]     = False
-            _b2_clear_status["last_result"] = {
-                "deleted_count": 0,
-                "errors": ["Backblaze no configurado"],
-                "ok": False,
-            }
-        return
-
+        _b2_clear_status.update(running=True, last_result=None)
     try:
-        paginator = client.get_paginator("list_objects_v2")
-        for page in paginator.paginate(Bucket=B2_BUCKET_NAME):
-            contents = page.get("Contents", [])
-            if not contents:
-                continue
-
-            chunk = [{"Key": obj["Key"]} for obj in contents]
-            try:
-                resp = client.delete_objects(
-                    Bucket=B2_BUCKET_NAME,
-                    Delete={"Objects": chunk, "Quiet": False},
-                )
-                for d in resp.get("Deleted", []):
-                    deleted.append(d["Key"])
-                for e in resp.get("Errors", []):
-                    errors.append(f"{e.get('Key', '?')}: {e.get('Message', '?')}")
-            except (ClientError, BotoCoreError) as batch_exc:
-                # FIX: registrar el error del batch antes del fallback
-                log.warning("Borrado batch falló (%s), usando borrado individual", batch_exc)
-                for obj in contents:
-                    try:
-                        client.delete_object(Bucket=B2_BUCKET_NAME, Key=obj["Key"])
-                        deleted.append(obj["Key"])
-                    except Exception as exc2:
-                        errors.append(f"{obj['Key']}: {exc2}")
-
-    except Exception as exc:
-        log.exception("Error listando objetos B2")
-        errors.append(str(exc))
-
+        keys = [o["Key"] for o in _b2_list()]
+        deleted, errors = _b2_delete_keys(keys) if keys else (0, [])
+        result = {"deleted_count": deleted, "errors": errors, "ok": not errors}
+    except Exception as exc:  # noqa: BLE001
+        c = logjson.clasificar_integracion(exc)
+        logjson.registrar_error(log, "Error borrando copias de Backblaze", exc, integration="backblaze", operacion="borrar",
+                                tipo=c["tipo"], http_proveedor=c["status"], code=c["code"], hint=c["hint"])
+        result = {"deleted_count": 0, "errors": [c["hint"]], "ok": False}
     with _b2_clear_lock:
-        _b2_clear_status["running"]     = False
-        _b2_clear_status["last_result"] = {
-            "deleted_count": len(deleted),
-            "errors":        errors,
-            "ok":            len(errors) == 0,
-        }
+        _b2_clear_status.update(running=False, last_result=result)
 
 
-# ─── Headers de seguridad HTTP ────────────────────────────────────────────────
-# FIX NUEVO: añadir headers de seguridad a todas las respuestas
+# ═════════════════════════════════════════════════════════════════════════════
+#  LIMPIEZA AUTOMÁTICA EN SEGUNDO PLANO
+# ═════════════════════════════════════════════════════════════════════════════
+_bg_started = False
+_bg_lock = threading.Lock()
+
+
+def _background_loop() -> None:
+    last_b2 = 0.0
+    while True:
+        time.sleep(60)
+        try:
+            _purge_jobs()
+            if B2_UPLOAD and time.time() - last_b2 > 1800:   # solo si las copias están activadas
+                last_b2 = time.time()
+                _b2_sweep()
+        except Exception as exc:  # noqa: BLE001
+            logjson.registrar_error(log, "Error en la limpieza automática", exc)
+
+
+def _start_background() -> None:
+    global _bg_started
+    with _bg_lock:
+        if _bg_started:
+            return
+        _bg_started = True
+    shutil.rmtree(JOBS_DIR, ignore_errors=True)   # restos de una ejecución anterior
+    os.makedirs(JOBS_DIR, exist_ok=True)
+    if os.environ.get("RENOMBOT_NO_THREADS") != "1":
+        threading.Thread(target=_background_loop, daemon=True, name="limpieza").start()
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  CLAVE DE ACCESO
+# ═════════════════════════════════════════════════════════════════════════════
+_PUBLIC_ENDPOINTS = {"login", "health", "static", "favicon"}
+_fail_lock = threading.Lock()
+_fails: Dict[str, deque] = defaultdict(deque)
+_FAIL_LIMIT, _FAIL_WINDOW = 5, 300
+
+
+def _client_ip() -> str:
+    return request.remote_addr or "?"
+
+
+def _too_many_fails(ip: str) -> bool:
+    now = time.time()
+    with _fail_lock:
+        q = _fails[ip]
+        while q and now - q[0] > _FAIL_WINDOW:
+            q.popleft()
+        return len(q) >= _FAIL_LIMIT
+
+
+def _register_fail(ip: str) -> None:
+    with _fail_lock:
+        _fails[ip].append(time.time())
+
+
+def _auth_on() -> bool:
+    """La clave es opcional: si no se creó APP_PASSWORD, la página abre directo."""
+    return bool(APP_PASSWORD)
+
+
+def _is_logged_in() -> bool:
+    return (not _auth_on()) or session.get("ok") is True
+
+
+def _wants_json() -> bool:
+    return request.method != "GET" or request.path.startswith(("/job/", "/api/", "/b2", "/clear-b2"))
+
+
+def _usuario() -> str:
+    if not _auth_on():
+        return "sin-clave"
+    return "sesion" if session.get("ok") is True else "anonimo"
+
+
+def _campos_peticion() -> Dict[str, Any]:
+    try:
+        return {"method": request.method, "path": request.path, "requestId": getattr(g, "request_id", None), "user": _usuario()}
+    except RuntimeError:       # fuera de una petición (hilos de fondo)
+        return {}
+
+
+def _log_error(mensaje: str, exc: BaseException, status: Optional[int] = None, **extra: Any) -> None:
+    """Error de la app o de una integración (con causa real, pista y stack). Dentro de una petición agrega método, ruta, requestId y usuario."""
+    campos: Dict[str, Any] = dict(_campos_peticion())
+    if status is not None:
+        campos["status"] = status
+    campos.update(extra)
+    logjson.registrar_error(log, mensaje, exc, **campos)
+
+
+_RUTAS_CALADAS = ("/health", "/static/", "/favicon.ico")
+
+
+@app.before_request
+def _inicio_peticion():
+    g.t0 = time.time()
+    g.request_id = (request.headers.get("X-Request-Id") or request.headers.get("X-Railway-Request-Id") or uuid.uuid4().hex[:12])[:64]
+
+
+_RUTAS_CALLADAS = ("/health", "/static/", "/favicon.ico")
+
+
+@app.before_request
+def _gate():
+    _start_background()
+    if request.endpoint in _PUBLIC_ENDPOINTS:
+        return None
+
+    if not _is_logged_in():
+        if _wants_json():
+            return jsonify({"error": "Tu sesión terminó. Entra de nuevo con la clave.", "login": True}), 401
+        return redirect(url_for("login"))
+
+    # Una página de otro sitio no puede mandar órdenes en nombre del usuario.
+    if request.method == "POST" and request.headers.get("Sec-Fetch-Site") == "cross-site":
+        return jsonify({"error": "Solicitud no permitida."}), 403
+    return None
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not _auth_on():
+        return redirect(url_for("index"))
+    error = None
+    if request.method == "POST":
+        ip = _client_ip()
+        if _too_many_fails(ip):
+            error = "Demasiados intentos con clave equivocada. Espera 5 minutos e inténtalo de nuevo."
+            return render_template("login.html", error=error, version=APP_VERSION), 429
+        given = (request.form.get("password") or "").encode()
+        if hmac.compare_digest(given, APP_PASSWORD.encode()):
+            session.clear()
+            session["ok"] = True
+            session.permanent = True
+            return redirect(url_for("index"))
+        _register_fail(ip)
+        error = "La clave no es correcta. Revisa mayúsculas y minúsculas."
+    return render_template("login.html", error=error, version=APP_VERSION)
+
+
+@app.route("/logout", methods=["POST"])
+def logout():
+    session.clear()
+    return redirect(url_for("login") if _auth_on() else url_for("index"))
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  CABECERAS DE SEGURIDAD
+# ═════════════════════════════════════════════════════════════════════════════
 @app.after_request
-def add_security_headers(response: Response) -> Response:
-    """Añade cabeceras de seguridad HTTP recomendadas."""
-    response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("X-Frame-Options", "DENY")
-    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
-    # CSP permisiva pero segura: permite Google Fonts y cdnjs (usados en la UI)
-    csp = (
-        "default-src 'self'; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; "
-        "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com; "
-        "script-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data:; "
-        "connect-src 'self'; "
-        "frame-ancestors 'none';"
+def _linea_de_peticion(resp: Response) -> Response:
+    """Una línea por petición: info (2xx/3xx), warn (4xx) o error (5xx), con la referencia (requestId)."""
+    rid = getattr(g, "request_id", None)
+    if rid:
+        resp.headers["X-Request-Id"] = rid
+    ms = round((time.time() - getattr(g, "t0", time.time())) * 1000)
+    st = resp.status_code
+    if st >= 500:
+        nivel = logging.ERROR
+    elif st >= 400:
+        nivel = logging.WARNING
+    elif request.path.startswith(_RUTAS_CALADAS) or "/state" in request.path:
+        nivel = logging.DEBUG          # sondeos y archivos fijos: solo con LOG_LEVEL=DEBUG
+    else:
+        nivel = logging.INFO
+    if st >= 500 and not getattr(g, "ya_registrado", False):
+        log.log(nivel, "Respuesta de error del servidor", extra={**_campos_peticion(), "status": st, "ms": ms,
+                "cause": "el servidor devolvió un error 5xx sin excepción", "hint": "Busca arriba, con el mismo requestId, la línea con la causa."})
+    else:
+        log.log(nivel, f"{request.method} {request.path} → {st}", extra={**_campos_peticion(), "status": st, "ms": ms})
+    return resp
+
+
+@app.after_request
+def _security_headers(resp: Response) -> Response:
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "same-origin")
+    resp.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; "
+        "img-src 'self' data:; font-src 'self'; connect-src 'self'; "
+        "frame-ancestors 'none'; form-action 'self'; base-uri 'self'",
     )
-    response.headers.setdefault("Content-Security-Policy", csp)
-    return response
+    if request.is_secure:
+        resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    if request.endpoint != "static":
+        resp.headers["Cache-Control"] = "no-store"
+    return resp
 
 
-# ─── Rutas Flask ──────────────────────────────────────────────────────────────
-
+# ═════════════════════════════════════════════════════════════════════════════
+#  PÁGINAS
+# ═════════════════════════════════════════════════════════════════════════════
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template(
+        "index.html",
+        version=APP_VERSION,
+        auth_on=_auth_on(),
+        b2_configured=b2_configured(),
+        b2_upload=B2_UPLOAD and b2_configured(),
+        b2_hours=int(B2_RETENTION_HOURS),
+        max_job_mb=MAX_JOB_MB,
+        max_upload_mb=MAX_UPLOAD_MB,
+    )
 
 
 @app.route("/favicon.ico")
 def favicon():
-    return send_file("static/favicon.ico", mimetype="image/x-icon")
+    return send_file(os.path.join(app.root_path, "static", "favicon.ico"), mimetype="image/x-icon")
 
 
 @app.route("/health")
 def health():
-    """Healthcheck liviano — no toca B2 ni el estado de jobs."""
-    with _jobs_lock:
-        active = sum(1 for j in _jobs.values() if j["running"])
-        total  = len(_jobs)
-    return jsonify({
-        "ok":          True,
-        "ts":          datetime.now().isoformat(),
-        "jobs_active": active,
-        "jobs_total":  total,
-    })
+    """Para el chequeo de Railway. No pide clave ni muestra datos."""
+    return jsonify({"ok": True, "version": APP_VERSION})
 
 
+# ═════════════════════════════════════════════════════════════════════════════
+#  API DE TRABAJOS
+# ═════════════════════════════════════════════════════════════════════════════
 @app.route("/job/new", methods=["POST"])
 def job_new():
-    """Crea un job nuevo. Devuelve job_id."""
+    kind = (request.get_json(silent=True) or {}).get("kind", "renom")
+    if kind not in ("renom", "furips"):
+        return jsonify({"error": "Tipo de bot no válido."}), 400
+    _purge_jobs()
     with _jobs_lock:
-        active = sum(1 for j in _jobs.values() if j["running"])
-    if active >= MAX_JOBS:
+        full = len(_jobs) >= MAX_JOBS
+    if full:
+        _purge_jobs(force_oldest=True)
+        with _jobs_lock:
+            if len(_jobs) >= MAX_JOBS:
+                return jsonify({"error": "El servidor está muy ocupado. Intenta de nuevo en un minuto."}), 503
+    job = Job(kind)
+    with _jobs_lock:
+        _jobs[job.id] = job
+    return jsonify({"job_id": job.id})
+
+
+@app.route("/job/<job_id>/add", methods=["POST"])
+def job_add(job_id: str):
+    """Recibe UNA tanda de archivos (campos file_N y path_N) y los guarda en disco."""
+    job, err = _job_or_error(job_id)
+    if err:
+        return err
+    if job.building():
+        return jsonify({"error": "Espera: se está armando un ZIP. Cuando termine puedes agregar más."}), 409
+
+    job.clear_outputs()   # lo cargado cambió: los ZIP armados antes ya no sirven
+    start = len(job.log_since(0)[0])
+    added = skipped = 0
+    keys = sorted(
+        (k for k in request.files if k.startswith("file_") and k[5:].isdigit()),
+        key=lambda k: int(k[5:]),
+    )
+    try:
+        for k in keys:
+            idx = k[5:]
+            fs = request.files[k]
+            a, s = ingest_upload(
+                job.stage, fs.stream, fs.filename or "", request.form.get(f"path_{idx}", fs.filename or ""),
+                job.add_log,
+            )
+            added += a
+            skipped += s
+    except JobTooBig as exc:
+        job.add_log(f"✗ Se llegó al límite del trabajo: {exc}. Lo ya subido se conserva.", "error")
+        new, nxt = job.log_since(start)
         return jsonify({
-            "error": f"Servidor ocupado ({active}/{MAX_JOBS} activos). Intenta en un momento.",
-        }), 503
-    return jsonify({"job_id": _new_job()})
+            "error": f"Esta carga es demasiado grande ({exc}). Procesa lo que ya subiste y carga el resto en otro lote.",
+            "log": new, "next": nxt, "added": added,
+        }), 413
+    new, nxt = job.log_since(start)
+    return jsonify({"ok": True, "added": added, "skipped": skipped, "total": len(job.stage.entries),
+                    "log": new, "next": nxt})
 
 
-@app.route("/job/reset", methods=["POST"])
-def job_reset():
-    """
-    Resetea el estado de un job existente para reutilizarlo inmediatamente.
-    RENDIMIENTO: evita crear un nuevo job (y la latencia de red asociada)
-    entre conversiones consecutivas. Libera zip_bytes de RAM al instante.
-    """
-    job_id = request.json.get("job_id", "").strip() if request.is_json else ""
-    if not _validate_job_id(job_id):
-        return jsonify({"error": "job_id inválido"}), 400
+@app.route("/job/<job_id>/finish", methods=["POST"])
+def job_finish(job_id: str):
+    """Revisa lo subido y devuelve cómo quedaría cada carpeta, con y sin guion."""
+    job, err = _job_or_error(job_id)
+    if err:
+        return err
+    if job.building():
+        return jsonify({"error": "Espera: se está armando un ZIP."}), 409
+    entries = list(job.stage.entries)
+    if not entries:
+        return jsonify({"error": "No se encontró ningún archivo válido en lo que cargaste. Revisa el registro de abajo."}), 400
+    start = len(job.log_since(0)[0])
 
-    j = _get_job(job_id)
-    if j is None:
-        # Job expirado → crear uno nuevo automáticamente
-        new_id = _new_job()
-        return jsonify({"job_id": new_id, "recycled": False})
-
-    if j["running"]:
-        return jsonify({"error": "Job activo, no se puede resetear"}), 409
-
-    # Reset completo de estado
-    j["done"]      = False
-    j["zip_bytes"] = None  # liberar RAM inmediatamente
-    j["error"]     = None
-    j["created"]   = time.time()  # renovar TTL
-
-    # Drenar cola de logs
-    while not j["log_queue"].empty():
-        try:
-            j["log_queue"].get_nowait()
-        except queue.Empty:
-            break
-
-    return jsonify({"job_id": job_id, "recycled": True})
-
-
-@app.route("/run", methods=["POST"])
-def run():
-    """
-    Recibe los archivos y lanza el worker en background.
-    FIX: valida job_id con regex antes de buscar en _jobs.
-    FIX: resetea initPromise en frontend si la sesión expiró (devuelve 410).
-    """
-    job_id = request.form.get("job_id", "").strip()
-
-    if not _validate_job_id(job_id):
-        return jsonify({"error": "job_id inválido"}), 400
-
-    j = _get_job(job_id)
-    if j is None:
-        # FIX: 410 Gone indica que la sesión expiró (distinto a 400 input error)
-        return jsonify({"error": "Sesión expirada. Recarga la página.", "expired": True}), 410
-
-    if j["running"]:
-        return jsonify({"error": "Ya hay un proceso activo en esta sesión"}), 409
-
-    # Reset del estado del job
-    j["done"]      = False
-    j["zip_bytes"] = None
-    j["error"]     = None
-
-    # Drenar log_queue residual de ejecuciones anteriores
-    drained = 0
-    while not j["log_queue"].empty():
-        try:
-            j["log_queue"].get_nowait()
-            drained += 1
-        except queue.Empty:
-            break
-    if drained:
-        log.debug("Drenados %d mensajes residuales del job %s", drained, job_id[:8])
-
-    items, warnings = _collect(request.files, job_id)
-    if not items:
-        msg = "No se recibieron archivos válidos"
-        if warnings:
-            msg += ": " + "; ".join(warnings)
+    plan_con = make_plan(entries, job.kind, MODE_CON)
+    plan_sin = make_plan(entries, job.kind, MODE_SIN)
+    if not plan_con.items:
+        msg = "Ningún archivo cumple lo que necesita este bot."
+        if job.kind == "furips":
+            msg = "No se encontró ningún archivo FURIPS1 ni FURIPS2 dentro de carpetas de facturas."
         return jsonify({"error": msg}), 400
 
-    for w in warnings:
-        _job_log(job_id, f"⚠ {w}", "warn")
+    sin_by_key = {r["key"]: r for r in plan_sin.rows}
+    rows = []
+    hay_guion = False
+    for r in plan_con.rows:
+        rs = sin_by_key.get(r["key"], r)
+        con, sin = r["final"], rs["final"]
+        hay_guion = hay_guion or con != sin
+        rows.append({
+            "origen": r["origen"], "con": con, "sin": sin,
+            "archivos": r["archivos"], "repetida": bool(r["repetida"] or rs["repetida"]),
+        })
 
-    threading.Thread(
-        target=_run_bot,
-        args=(job_id, items),
-        daemon=True,
-        name=f"runbot-{job_id[:8]}",
-    ).start()
-
-    return jsonify({"ok": True, "warnings": warnings, "total_files": len(items)})
-
-
-@app.route("/download/<job_id>")
-def download(job_id: str):
-    """
-    Descarga el ZIP generado.
-    RENDIMIENTO: libera zip_bytes de memoria inmediatamente después de enviar
-    para no retener cientos de MB hasta que el job expire (1 hora).
-    Acepta ?name= para el nombre del archivo descargado.
-    """
-    if not _validate_job_id(job_id):
-        return jsonify({"error": "job_id inválido"}), 400
-
-    j = _get_job(job_id)
-    if j is None:
-        return jsonify({"error": "Sesión expirada", "expired": True}), 410
-    if not j["zip_bytes"]:
-        return jsonify({"error": "ZIP no disponible aún"}), 404
-
-    # Leer y liberar inmediatamente de memoria
-    zip_data       = j["zip_bytes"]
-    j["zip_bytes"] = None   # liberar RAM — el job sigue existiendo pero sin el ZIP
-
-    dl_name = request.args.get("name", "Renombrado.zip")
-    # Sanitizar el nombre de descarga
-    dl_name = _safe_filename_segment(dl_name) or "Renombrado.zip"
-    if not dl_name.lower().endswith(".zip"):
-        dl_name += ".zip"
-
-    return send_file(
-        io.BytesIO(zip_data),
-        as_attachment=True,
-        download_name=dl_name,
-        mimetype="application/zip",
+    with job.lock:
+        job.summary = {"hay_guion": hay_guion}
+    job.add_log(
+        f"Listo para descargar: {len(plan_con.items)} archivos en {len(rows)} carpeta(s).", "head"
     )
-
-
-@app.route("/stream/<job_id>")
-def stream(job_id: str):
-    """
-    SSE stream del progreso del job.
-    FIX: valida job_id; heartbeat con timeout configurable.
-    FIX: maneja GeneratorExit limpiamente para no dejar threads colgados.
-    FIX: si el job ya terminó al momento de conectar el SSE, envía los
-    mensajes residuales + sentinel inmediatamente en lugar de esperar timeout.
-    """
-    if not _validate_job_id(job_id):
-        return "job_id inválido", 400
-
-    j = _get_job(job_id)
-    if j is None:
-        return "Job no encontrado o expirado", 404
-
-    def generate():
-        # Heartbeat inicial → confirma conexión al browser
-        yield 'data: {"connected":true}\n\n'
-
-        # FIX: si el job ya finalizó, vaciar la cola y salir
-        if j["done"] and j["log_queue"].empty():
-            yield 'data: {"msg":"__JOB_FINISHED__","tipo":"system","ts":"--:--:--"}\n\n'
-            return
-
-        while True:
-            try:
-                entry = j["log_queue"].get(timeout=SSE_TIMEOUT)
-                yield f"data: {json.dumps(entry)}\n\n"
-                if entry.get("msg") == "__JOB_FINISHED__":
-                    return
-            except queue.Empty:
-                # Heartbeat para mantener la conexión viva
-                yield 'data: {"ping":true}\n\n'
-                # FIX: si el job terminó y la cola está vacía, cerrar el stream
-                if j["done"] and j["log_queue"].empty():
-                    yield 'data: {"msg":"__JOB_FINISHED__","tipo":"system","ts":"--:--:--"}\n\n'
-                    return
-            except GeneratorExit:
-                # Cliente desconectado
-                return
-
-    return Response(
-        stream_with_context(generate()),
-        mimetype="text/event-stream",
-        headers={
-            "Cache-Control":     "no-cache, no-transform",
-            "X-Accel-Buffering": "no",
-            "Connection":        "keep-alive",
-        },
-    )
-
-
-@app.route("/status/<job_id>")
-def status(job_id: str):
-    """
-    Estado del job.
-    FIX: distingue 404 (no existe) de 410 (expiró).
-    FIX: valida job_id.
-    """
-    if not _validate_job_id(job_id):
-        return jsonify({"error": "job_id inválido"}), 400
-
-    j = _get_job(job_id)
-    if j is None:
-        return jsonify({"error": "Job no encontrado o expirado", "expired": True}), 410
-
+    new, nxt = job.log_since(start)
     return jsonify({
-        "running":   j["running"],
-        "done":      j["done"],
-        "zip_ready": j["zip_bytes"] is not None,
-        "error":     j["error"],
+        "log": new, "next": nxt,
+        "ok": True,
+        "carpetas": len(rows),
+        "archivos": len(plan_con.items),
+        "ignorados": plan_con.ignored,
+        "bytes": job.stage.total_bytes,
+        "hay_guion": hay_guion,
+        "rows": rows[:3000],
+        "rows_truncadas": len(rows) > 3000,
+        "avisos": {MODE_CON: plan_con.warnings[:200], MODE_SIN: plan_sin.warnings[:200]},
+        "errores": job.errors,
     })
+
+
+@app.route("/job/<job_id>/reset", methods=["POST"])
+def job_reset(job_id: str):
+    job, err = _job_or_error(job_id)
+    if err:
+        return err
+    if job.building():
+        return jsonify({"error": "Espera: se está armando un ZIP."}), 409
+    job.stage.reset()
+    job.clear_outputs()
+    with job.lock:
+        job.logs = []
+        job.errors = 0
+    return jsonify({"ok": True})
+
+
+def _download_name(job: Job, mode: str) -> str:
+    base = "Renombrado" if job.kind == "renom" else "FURIPS_Renombrados"
+    hay = bool((job.summary or {}).get("hay_guion"))
+    if not hay:
+        return f"{base}.zip"
+    return f"{base}_{'con' if mode == MODE_CON else 'sin'}_guion.zip"
+
+
+def _build_worker(job: Job, mode: str) -> None:
+    out = job.outputs[mode]
+    try:
+        _build_slots.acquire()
+        try:
+            entries = list(job.stage.entries)
+            plan = make_plan(entries, job.kind, mode)
+            for w in plan.warnings[:30]:
+                job.add_log(f"⚠ {w}", "warn")
+            dest = os.path.join(job.stage.out_dir, f"{mode}.zip")
+
+            def progress(i: int, total: int) -> None:
+                out["progress"] = int(i * 100 / max(total, 1))
+
+            job.add_log(f"Armando el ZIP ({'con' if mode == MODE_CON else 'sin'} guion)…", "info")
+            size = build_zip(job.stage, plan, dest, ZIP_COMPRESS, progress)
+        finally:
+            _build_slots.release()
+
+        out.update(status="ready", progress=100, size=size, path=dest, files=len(plan.items))
+        job.add_log(f"ZIP listo: {len(plan.items)} archivos, {size / 1024 / 1024:.1f} MB.", "ok")
+
+        if B2_UPLOAD and b2_configured():
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+            prefix = "Renombrado_" if job.kind == "renom" else "FURIPS_"
+            key = f"{prefix}{ts}_{job.id[:6]}_{mode}.zip"
+            if _b2_backup(dest, key):
+                job.add_log(f"Copia de respaldo guardada (se borra sola en {int(B2_RETENTION_HOURS)} h).", "ok")
+            else:
+                job.add_log("No se pudo guardar la copia de respaldo; tu descarga no se afecta.", "warn")
+    except Exception as exc:  # noqa: BLE001
+        logjson.registrar_error(log, "Error armando el ZIP", exc, job=job.id[:8], modo=mode, kind=job.kind)
+        out.update(status="error", error="No se pudo armar el ZIP. Intenta de nuevo; si sigue igual avisa a soporte.")
+        job.add_log(f"✗ Error armando el ZIP: {exc}", "error")
+
+
+@app.route("/job/<job_id>/prepare", methods=["POST"])
+def job_prepare(job_id: str):
+    """Empieza a armar el ZIP en el formato elegido (si no estaba armado ya)."""
+    job, err = _job_or_error(job_id)
+    if err:
+        return err
+    mode = (request.get_json(silent=True) or {}).get("mode")
+    if mode not in VALID_MODES:
+        return jsonify({"error": "Elige «con guion» o «sin guion»."}), 400
+    if not job.stage.entries:
+        return jsonify({"error": "No hay archivos cargados."}), 400
+    with job.lock:
+        cur = job.outputs.get(mode)
+        if cur and cur.get("status") in ("building", "ready") and (
+            cur.get("status") == "building" or os.path.exists(cur.get("path", ""))
+        ):
+            return jsonify({"ok": True, "status": cur["status"]})
+        job.outputs[mode] = {"status": "building", "progress": 0}
+    threading.Thread(target=_build_worker, args=(job, mode), daemon=True, name=f"zip-{job.id[:6]}").start()
+    return jsonify({"ok": True, "status": "building"})
+
+
+@app.route("/job/<job_id>/state")
+def job_state(job_id: str):
+    """La pantalla consulta esto cada segundo: mensajes nuevos y avance del ZIP."""
+    job, err = _job_or_error(job_id)
+    if err:
+        return err
+    try:
+        since = max(int(request.args.get("since", "0")), 0)
+    except ValueError:
+        since = 0
+    new, nxt = job.log_since(since)
+    with job.lock:
+        outs = {m: {k: v for k, v in o.items() if k != "path"} for m, o in job.outputs.items()}
+    return jsonify({"log": new, "next": nxt, "outputs": outs, "errores": job.errors})
+
+
+@app.route("/job/<job_id>/file")
+def job_file(job_id: str):
+    """Descarga el ZIP armado. Se puede repetir las veces que haga falta."""
+    job, err = _job_or_error(job_id)
+    if err:
+        return err
+    mode = request.args.get("mode")
+    out = job.outputs.get(mode or "")
+    if mode not in VALID_MODES or not out or out.get("status") != "ready" or not os.path.exists(out.get("path", "")):
+        return jsonify({"error": "El ZIP todavía no está listo. Pulsa «Descargar» otra vez."}), 404
+    return send_file(
+        out["path"], as_attachment=True, download_name=_download_name(job, mode),
+        mimetype="application/zip", max_age=0,
+    )
+
+
+@app.route("/api/preview", methods=["POST"])
+def api_preview():
+    """
+    Vista previa de nombres de carpeta ANTES de subir nada.
+    Usa las mismas reglas que el procesado real, para que nunca se contradigan.
+    """
+    names = (request.get_json(silent=True) or {}).get("names", [])
+    if not isinstance(names, list) or len(names) > 5000:
+        return jsonify({"error": "Lista no válida."}), 400
+    out = []
+    for n in names:
+        if not isinstance(n, str):
+            continue
+        if is_junk_segment(n):
+            out.append({"origen": n, "ignorar": True})
+            continue
+        con, sin = invoice_forms(n)
+        out.append({"origen": n, "con": con, "sin": sin, "ignorar": False})
+    return jsonify({"items": out})
+
+
+# ═════════════════════════════════════════════════════════════════════════════
+#  ADMINISTRACIÓN DE COPIAS EN BACKBLAZE (solo si está configurado)
+# ═════════════════════════════════════════════════════════════════════════════
+def _error_b2(exc: BaseException, operacion: str, **extra: Any):
+    """Falla de Backblaze: el log trae el motivo real; la pantalla, un mensaje útil con la referencia."""
+    c = logjson.clasificar_integracion(exc)
+    g.ya_registrado = True
+    estado = 502 if c["tipo"] in ("sin_red", "proveedor_caido") else 500
+    _log_error(f"Backblaze falló al {operacion}", exc, status=estado, integration="backblaze", operacion=operacion,
+               tipo=c["tipo"], code=c["code"], http_proveedor=c["status"], hint=c["hint"])
+    return jsonify({"configured": True, "error": "Backblaze: " + c["hint"], "referencia": getattr(g, "request_id", "-"), **extra}), estado
 
 
 @app.route("/b2-status")
 def b2_status():
-    """
-    Estado del bucket B2.
-    FIX: captura excepción genérica y no expone el traceback al cliente.
-    """
-    client = _get_b2_client()
-    if client is None:
+    if not b2_configured():
         return jsonify({"configured": False})
-
     try:
-        total_size = 0
-        files      = []
-        paginator  = client.get_paginator("list_objects_v2")
-        for page in paginator.paginate(Bucket=B2_BUCKET_NAME):
-            for obj in page.get("Contents", []):
-                total_size += obj["Size"]
-                files.append({
-                    "name":     obj["Key"],
-                    "size":     obj["Size"],
-                    "modified": (
-                        obj["LastModified"].isoformat()
-                        if obj.get("LastModified") else None
-                    ),
-                })
+        objs = _b2_list()
+        total = sum(o["Size"] for o in objs)
         return jsonify({
-            "configured":  True,
-            "file_count":  len(files),
-            "total_bytes": total_size,
-            "total_mb":    round(total_size / 1024 / 1024, 2),
-            "files":       files,
+            "configured": True,
+            "upload": B2_UPLOAD,
+            "file_count": len(objs),
+            "total_mb": round(total / 1024 / 1024, 2),
         })
-    except (ClientError, BotoCoreError) as exc:
-        log.warning("Error B2 en /b2-status: %s", exc)
-        return jsonify({"configured": True, "error": str(exc)}), 500
-    except Exception:
-        log.exception("Error inesperado en /b2-status")
-        return jsonify({"configured": True, "error": "Error interno del servidor"}), 500
+    except Exception as exc:  # noqa: BLE001
+        return _error_b2(exc, "consultar")
+
+
+@app.route("/b2-files")
+def b2_files():
+    """Lista corta de las copias guardadas (para la pestaña «Archivos» del panel de respaldo)."""
+    if not b2_configured():
+        return jsonify({"configured": False, "files": []})
+    try:
+        now = datetime.now(timezone.utc).timestamp()
+        objs = sorted(_b2_list(), key=lambda o: o["LastModified"], reverse=True)[:60]
+        files = [{
+            "name": o["Key"],
+            "mb": round(o["Size"] / 1024 / 1024, 2),
+            "hours": round(max(0.0, now - o["LastModified"].timestamp()) / 3600, 1),
+        } for o in objs]
+        return jsonify({"configured": True, "files": files})
+    except Exception as exc:  # noqa: BLE001
+        return _error_b2(exc, "listar", files=[])
 
 
 @app.route("/clear-b2", methods=["POST"])
 def clear_b2():
-    """Lanza la limpieza del bucket B2 en background."""
+    if not b2_configured():
+        return jsonify({"error": "Backblaze no está configurado."}), 503
     with _b2_clear_lock:
         if _b2_clear_status["running"]:
             return jsonify({"status": "already_running"}), 202
@@ -997,444 +886,61 @@ def clear_b2():
 
 
 @app.route("/clear-b2/status")
-def clear_b2_status_route():
-    """Estado de la última operación de limpieza de B2."""
+def clear_b2_status():
     with _b2_clear_lock:
-        return jsonify({
-            "running":     _b2_clear_status["running"],
-            "last_result": _b2_clear_status["last_result"],
-        })
+        return jsonify(dict(_b2_clear_status))
 
 
-# ─── Error handlers globales ──────────────────────────────────────────────────
-
-@app.errorhandler(400)
-def bad_request(_e):
-    # FIX: siempre JSON para rutas de API
-    return jsonify({"error": "Solicitud inválida"}), 400
-
-
+# ═════════════════════════════════════════════════════════════════════════════
+#  ERRORES
+# ═════════════════════════════════════════════════════════════════════════════
 @app.errorhandler(413)
-def too_large(_e):
-    # FIX: mensaje en español y tamaño legible
+def _too_large(_e):
     return jsonify({
-        "error": f"Carga demasiado grande (máximo global: {app.config['MAX_CONTENT_LENGTH'] // 1024 // 1024} MB)"
+        "error": f"Esta tanda es demasiado grande (máximo {MAX_UPLOAD_MB + 100} MB por tanda). "
+                 "Sube los archivos más grandes de a uno.",
     }), 413
 
 
 @app.errorhandler(404)
-def not_found(_e):
-    if request.accept_mimetypes.accept_json and not request.accept_mimetypes.accept_html:
-        return jsonify({"error": "Endpoint no encontrado"}), 404
+def _not_found(_e):
+    if request.method != "GET" or request.path.startswith(("/job/", "/api/")):
+        return jsonify({"error": "No se encontró lo que pediste."}), 404
     return "Página no encontrada", 404
 
 
 @app.errorhandler(405)
-def method_not_allowed(_e):
-    return jsonify({"error": "Método no permitido"}), 405
+def _bad_method(_e):
+    return jsonify({"error": "Acción no permitida."}), 405
 
 
-@app.errorhandler(500)
-def server_error(_e):
-    log.exception("Error 500 no manejado")
-    return jsonify({"error": "Error interno del servidor"}), 500
+_PAGINA_ERROR = (
+    "<!DOCTYPE html><html lang='es'><meta charset='utf-8'><title>Error</title>"
+    "<body style='font-family:system-ui,sans-serif;max-width:560px;margin:12vh auto;padding:0 1rem;color:#0a2342'>"
+    "<h2>Ocurrió un error inesperado</h2><p>No pasa nada con tus archivos originales. Recarga la página e inténtalo de nuevo.</p>"
+    "<p>Si vuelve a pasar, avisa a soporte con esta referencia: <b>{rid}</b></p></body></html>"
+)
 
 
-# ─── FURIPSBot — lógica de renombrado ────────────────────────────────────────
-def _run_furips(job_id: str, items: List[Tuple[str, bytes]]) -> None:
-    """
-    Worker de FURIPSBot.
-    Recibe una carpeta con estructura:
-        <carpeta_raiz>/<numero_factura>/FURIPS1XXXX.ext
-        <carpeta_raiz>/<numero_factura>/FURIPS2XXXX.ext
-    Renombra cada archivo añadiendo _<numero_factura> al final del stem,
-    y los empaqueta todos planos (sin subcarpetas) en un ZIP.
-    """
-    j = _get_job(job_id)
-    if j is None:
-        return
-
-    j["running"]   = True
-    j["done"]      = False
-    j["zip_bytes"] = None
-    j["error"]     = None
-
-    try:
-        ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        _job_log(job_id, "─────────────────────────────────", "head")
-        _job_log(job_id, f"FURIPSBot — Inicio: {ts}", "head")
-        _job_log(job_id, f"Archivos recibidos: {len(items)}", "info")
-        _job_log(job_id, "─────────────────────────────────", "head")
-
-        if not items:
-            _job_log(job_id, "Sin archivos para procesar.", "warn")
-            return
-
-        buf = io.BytesIO()
-        ok = 0
-        errors = 0
-        seen_names: set = set()
-
-        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=ZIP_COMPRESS) as zout:
-            for path, data in sorted(items, key=lambda x: x[0]):
-                # Estructura esperada: raiz/factura/FURIPS1xxx.ext  (3 niveles)
-                # o bien: factura/FURIPS1xxx.ext  (2 niveles, si la raíz fue descartada)
-                parts = [p for p in path.replace("\\", "/").split("/") if p]
-
-                if len(parts) < 2:
-                    _job_log(job_id, f"  ⚠ Ruta inesperada (ignorado): {path[:60]}", "warn")
-                    errors += 1
-                    continue
-
-                filename = parts[-1]          # FURIPS1xxxx.ext
-                factura  = parts[-2]          # número de factura
-
-                # Validar que sea un archivo FURIPS
-                fname_upper = filename.upper()
-                if not (fname_upper.startswith("FURIPS1") or fname_upper.startswith("FURIPS2")):
-                    _job_log(job_id, f"  ⚠ No es FURIPS1/2 (ignorado): {filename[:60]}", "warn")
-                    errors += 1
-                    continue
-
-                # Separar stem y extensión
-                if "." in filename:
-                    dot_idx  = filename.rfind(".")
-                    stem     = filename[:dot_idx]
-                    ext      = filename[dot_idx:]   # incluye el punto
-                else:
-                    stem = filename
-                    ext  = ""
-
-                # FIX: factura va AL INICIO → 7255454_FURIPS176001096140129042026.ext
-                new_name = f"{factura}_{stem}{ext}"
-
-                # Resolver colisiones de nombre (muy improbable, pero seguro)
-                if new_name in seen_names:
-                    c = 1
-                    base_new = new_name
-                    while new_name in seen_names:
-                        new_name = f"{base_new[:-len(ext)] if ext else base_new}-{c}{ext}"
-                        c += 1
-                    _job_log(job_id, f"  ⚠ Nombre duplicado resuelto: {new_name}", "warn")
-
-                seen_names.add(new_name)
-
-                try:
-                    zout.writestr(new_name, data)
-                    ok += 1
-                    tipo1 = "1" if fname_upper.startswith("FURIPS1") else "2"
-                    _job_log(job_id, f"  ✓ FURIPS{tipo1} → {new_name}", "ok")
-                except Exception as exc:
-                    _job_log(job_id, f"  ✗ {new_name}: {exc}", "error")
-                    errors += 1
-
-        buf.seek(0)
-        j["zip_bytes"] = buf.getvalue()
-
-        # Subida a B2 (no bloqueante si falla)
-        client = _get_b2_client()
-        if client:
-            ts2      = datetime.now().strftime("%Y%m%d_%H%M%S")
-            zip_name = f"FURIPS_{ts2}_{job_id[:6]}.zip"
-            try:
-                client.put_object(
-                    Bucket=B2_BUCKET_NAME,
-                    Key=zip_name,
-                    Body=j["zip_bytes"],
-                    ContentType="application/zip",
-                )
-                _job_log(job_id, f"  ↑ Subido a Backblaze: {zip_name}", "ok")
-            except (ClientError, BotoCoreError) as exc:
-                _job_log(job_id, f"  ⚠ Backblaze: {exc}", "warn")
-            except Exception as exc:
-                log.exception("Error subiendo FURIPS a B2")
-                _job_log(job_id, f"  ⚠ Backblaze (inesperado): {exc}", "warn")
-
-        _job_log(job_id, "─────────────────────────────────", "head")
-        _job_log(job_id, f"Listo: {ok} archivos renombrados, {errors} errores", "head")
-
-    except Exception as exc:
-        log.exception("Error fatal en _run_furips")
-        j["error"] = str(exc)
-        _job_log(job_id, f"ERROR fatal: {exc}", "error")
-    finally:
-        j["done"]    = True
-        j["running"] = False
-        _job_log(job_id, "__JOB_FINISHED__", "system")
+def _respuesta_5xx(exc: BaseException):
+    """Registra el 5xx con todos sus campos y responde con un mensaje útil y la referencia."""
+    g.ya_registrado = True
+    _log_error("Error 5xx no controlado", exc, status=500)
+    rid = getattr(g, "request_id", "-")
+    if request.method != "GET" or request.path.startswith(("/job/", "/api/", "/b2", "/clear-b2")):
+        return jsonify({"error": "Ocurrió un error inesperado en el servidor. Si sigue igual avisa a soporte.", "referencia": rid}), 500
+    return Response(_PAGINA_ERROR.format(rid=rid), status=500, mimetype="text/html")
 
 
-def _collect_furips(uploaded_files, job_id: str = "") -> Tuple[List[Tuple[str, bytes]], List[str]]:
-    """
-    Procesa archivos para FURIPSBot.
-    MEJORA 1+2: acepta múltiples carpetas Y múltiples ZIPs en una sola ejecución.
-    Acepta:
-      - Carpeta(s) directa(s) con subcarpetas de facturas (via webkitdirectory)
-      - Uno o más ZIPs que contienen la estructura de carpetas
-    Devuelve (items, warnings) donde items = [(ruta_relativa, bytes)].
-    """
-    items: List[Tuple[str, bytes]] = []
-    warnings: List[str] = []
-    max_bytes = MAX_UPLOAD_MB * 1024 * 1024
-    seen_indices: set = set()
-
-    for key in uploaded_files:
-        if not key.startswith("file_"):
-            continue
-        idx = key[5:]
-        if not idx.isdigit():
-            continue
-        if idx in seen_indices:
-            continue
-        seen_indices.add(idx)
-
-        fs = uploaded_files[key]
-
-        try:
-            data = fs.read()
-        except Exception as exc:
-            warnings.append(f"{fs.filename}: error de lectura ({exc})")
-            continue
-
-        if len(data) > max_bytes:
-            warnings.append(f"{fs.filename}: excede {MAX_UPLOAD_MB} MB")
-            continue
-
-        fs_name  = (fs.filename or "").strip('"').strip()
-        path_raw = request.form.get(f"path_{idx}", fs_name).strip('"').strip()
-        if len(path_raw) > 4096:
-            path_raw = path_raw[:4096]
-
-        path_norm = _safe_path(path_raw)
-
-        # MEJORA 1: ZIP → extraer estructura interna como si fuera carpeta
-        if fs_name.lower().endswith(".zip"):
-            _job_log(job_id, f"  📦 Extrayendo ZIP: {fs_name}", "info")
-            zip_items = 0
-            try:
-                with zipfile.ZipFile(io.BytesIO(data)) as zf:
-                    # Validación: ZIP vacío
-                    entries = [i for i in zf.infolist() if not i.is_dir()]
-                    if not entries:
-                        warnings.append(f"{fs_name}: ZIP vacío")
-                        continue
-                    for info in entries:
-                        # Protección zip-bomb
-                        if info.compress_size > 0 and (info.file_size / max(info.compress_size, 1)) > 100:
-                            warnings.append(f"Ratio sospechoso en {info.filename[:50]}")
-                            continue
-                        if info.file_size > MAX_FILE_MB * 1024 * 1024:
-                            warnings.append(f"Demasiado grande: {info.filename[:50]}")
-                            continue
-                        inner_path = _safe_path(info.filename)
-                        if not inner_path:
-                            continue
-                        try:
-                            items.append((inner_path, zf.read(info)))
-                            zip_items += 1
-                        except Exception as exc2:
-                            warnings.append(f"Error leyendo {info.filename[:50]}: {exc2}")
-            except zipfile.BadZipFile:
-                warnings.append(f"{fs_name}: ZIP inválido o corrupto")
-            except Exception as exc:
-                warnings.append(f"{fs_name}: error extrayendo ({exc})")
-            if zip_items:
-                _job_log(job_id, f"  ✓ {fs_name}: {zip_items} archivos extraídos", "ok")
-            continue  # siguiente archivo
-
-        # Archivo normal (carpeta subida via webkitdirectory)
-        items.append((path_norm, data))
-
-    return items, warnings
+@app.errorhandler(Exception)
+def _error_no_controlado(exc: Exception):
+    if isinstance(exc, HTTPException) and (exc.code or 500) < 500:
+        return exc                      # 404, 405, 413… ya tienen su respuesta
+    return _respuesta_5xx(getattr(exc, "original_exception", None) or exc)
 
 
-@app.route("/furips/run", methods=["POST"])
-def furips_run():
-    """Endpoint de procesado para FURIPSBot."""
-    job_id = request.form.get("job_id", "").strip()
-
-    if not _validate_job_id(job_id):
-        return jsonify({"error": "job_id inválido"}), 400
-
-    j = _get_job(job_id)
-    if j is None:
-        return jsonify({"error": "Sesión expirada. Recarga la página.", "expired": True}), 410
-
-    if j["running"]:
-        return jsonify({"error": "Ya hay un proceso activo en esta sesión"}), 409
-
-    j["done"]      = False
-    j["zip_bytes"] = None
-    j["error"]     = None
-
-    while not j["log_queue"].empty():
-        try:
-            j["log_queue"].get_nowait()
-        except queue.Empty:
-            break
-
-    items, warnings = _collect_furips(request.files, job_id)
-    if not items:
-        msg = "No se recibieron archivos válidos"
-        if warnings:
-            msg += ": " + "; ".join(warnings)
-        return jsonify({"error": msg}), 400
-
-    for w in warnings:
-        _job_log(job_id, f"⚠ {w}", "warn")
-
-    threading.Thread(
-        target=_run_furips,
-        args=(job_id, items),
-        daemon=True,
-        name=f"furips-{job_id[:8]}",
-    ).start()
-
-    return jsonify({"ok": True, "warnings": warnings, "total_files": len(items)})
-
-
-# ─── MEJORA 3: URL pre-firmada de Backblaze ──────────────────────────────────
-@app.route("/b2-presign/<path:key>")
-def b2_presign(key: str):
-    """
-    Genera una URL pre-firmada de Backblaze B2 para descarga directa.
-    La URL expira en B2_PRESIGN_TTL segundos (default 3600 = 1 hora).
-    Esto permite que el browser descargue directamente desde B2 sin pasar
-    por el servidor, reduciendo latencia y consumo de ancho de banda.
-    SEGURIDAD: solo genera URLs para claves que existen en el bucket.
-    """
-    # Sanitizar la clave: no permitir path traversal
-    key = key.strip("/").strip()
-    if not key or ".." in key or key.startswith("/"):
-        return jsonify({"error": "Clave inválida"}), 400
-
-    client = _get_b2_client()
-    if client is None:
-        return jsonify({"error": "Backblaze no configurado"}), 503
-
-    try:
-        # Verificar que el objeto existe antes de firmar
-        client.head_object(Bucket=B2_BUCKET_NAME, Key=key)
-    except ClientError as exc:
-        code = exc.response["Error"]["Code"]
-        if code in ("404", "NoSuchKey"):
-            return jsonify({"error": "Archivo no encontrado en B2"}), 404
-        log.warning("Error head_object en /b2-presign: %s", exc)
-        return jsonify({"error": str(exc)}), 500
-
-    try:
-        url = client.generate_presigned_url(
-            "get_object",
-            Params={"Bucket": B2_BUCKET_NAME, "Key": key},
-            ExpiresIn=B2_PRESIGN_TTL,
-        )
-        return jsonify({
-            "url":        url,
-            "key":        key,
-            "expires_in": B2_PRESIGN_TTL,
-            "expires_at": (datetime.now().timestamp() + B2_PRESIGN_TTL),
-        })
-    except Exception as exc:
-        log.exception("Error generando URL pre-firmada para %s", key)
-        return jsonify({"error": "No se pudo generar URL de descarga"}), 500
-
-
-# ─── MEJORA 4: Admin B2 unificado — también disponible para FURIPSBot ─────────
-# Los endpoints /b2-status, /clear-b2 y /clear-b2/status ya son compartidos
-# por ambos bots (mismo bucket). Este endpoint confirma el estado unificado
-# y permite filtrar por prefijo (útil para separar archivos por bot).
-
-@app.route("/b2-status/by-bot")
-def b2_status_by_bot():
-    """
-    Devuelve el estado de B2 separado por bot (Renombrado_ vs FURIPS_).
-    MEJORA 4: permite al frontend mostrar stats por bot sin compartir bucket.
-    Ambos bots usan el mismo bucket → la eliminación siempre es compartida.
-    """
-    client = _get_b2_client()
-    if client is None:
-        return jsonify({"configured": False})
-
-    try:
-        renom_files  = []
-        furips_files = []
-        other_files  = []
-        total_size   = 0
-
-        paginator = client.get_paginator("list_objects_v2")
-        for page in paginator.paginate(Bucket=B2_BUCKET_NAME):
-            for obj in page.get("Contents", []):
-                key  = obj["Key"]
-                size = obj["Size"]
-                total_size += size
-                entry = {
-                    "name":     key,
-                    "size":     size,
-                    "modified": obj["LastModified"].isoformat() if obj.get("LastModified") else None,
-                }
-                if key.startswith("Renombrado_"):
-                    renom_files.append(entry)
-                elif key.startswith("FURIPS_"):
-                    furips_files.append(entry)
-                else:
-                    other_files.append(entry)
-
-        return jsonify({
-            "configured":  True,
-            "total_mb":    round(total_size / 1024 / 1024, 2),
-            "renombot":    {"count": len(renom_files),  "files": renom_files},
-            "furipsbot":   {"count": len(furips_files), "files": furips_files},
-            "other":       {"count": len(other_files),  "files": other_files},
-            "shared_note": "Ambos bots comparten el mismo bucket. Limpiar elimina archivos de ambos.",
-        })
-    except (ClientError, BotoCoreError) as exc:
-        log.warning("Error B2 en /b2-status/by-bot: %s", exc)
-        return jsonify({"configured": True, "error": str(exc)}), 500
-    except Exception:
-        log.exception("Error inesperado en /b2-status/by-bot")
-        return jsonify({"configured": True, "error": "Error interno"}), 500
-
-
-@app.route("/b2-delete", methods=["POST"])
-def b2_delete_file():
-    """
-    Elimina un archivo específico del bucket B2.
-    MEJORA 4: permite eliminación granular desde cualquier bot.
-    Body JSON: {"key": "nombre_del_archivo.zip"}
-    """
-    try:
-        body = request.get_json(silent=True) or {}
-        key  = (body.get("key") or "").strip()
-    except Exception:
-        return jsonify({"error": "Body inválido"}), 400
-
-    if not key or ".." in key or "/" in key.lstrip("/"):
-        # Solo se permiten claves de primer nivel (sin directorios anidados)
-        pass
-    if not key:
-        return jsonify({"error": "Clave requerida"}), 400
-
-    client = _get_b2_client()
-    if client is None:
-        return jsonify({"error": "Backblaze no configurado"}), 503
-
-    try:
-        client.delete_object(Bucket=B2_BUCKET_NAME, Key=key)
-        log.info("Archivo eliminado de B2: %s", key)
-        return jsonify({"ok": True, "deleted": key})
-    except ClientError as exc:
-        code = exc.response["Error"]["Code"]
-        if code in ("404", "NoSuchKey"):
-            return jsonify({"error": "Archivo no encontrado"}), 404
-        log.warning("Error eliminando %s de B2: %s", key, exc)
-        return jsonify({"error": str(exc)}), 500
-    except Exception as exc:
-        log.exception("Error inesperado eliminando %s", key)
-        return jsonify({"error": "Error interno"}), 500
-
-
-# ─── Entrypoint local ─────────────────────────────────────────────────────────
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "5000"))
-    log.info("RenomBot SIS v3.1 arrancando en http://localhost:%d", port)
-    log.info("B2 configurado: %s", _b2_configured())
+    arrancar()
+    log.info("RenomBot SIS v%s en http://localhost:%d", APP_VERSION, port)
     app.run(debug=False, threaded=True, host="0.0.0.0", port=port)

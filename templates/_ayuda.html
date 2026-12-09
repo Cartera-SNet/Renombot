@@ -1,0 +1,74 @@
+<div class="manual">
+<h3>¿Para qué sirve esta herramienta?</h3>
+<p>Recibe las carpetas (o ZIP) que bajas de la descarga masiva de facturas y te devuelve <b>un solo ZIP con todo ordenado y con el número de factura bien puesto</b>. Tiene dos herramientas, que cambias arriba con los botones <b>RenomBot</b> y <b>FURIPSBot</b>.</p>
+<table>
+<tr><th>Herramienta</th><th>Úsala cuando…</th><th>Qué entrega</th></tr>
+<tr><td><b>RenomBot</b></td><td>Tienes carpetas o ZIP de soportes y quieres que cada carpeta se llame solo con el número de factura.</td><td>Un ZIP con una carpeta por factura. Ej.: <code>668505-34-7259802</code> queda <code>7259802</code>.</td></tr>
+<tr><td><b>FURIPSBot</b></td><td>Tienes los archivos FURIPS 1 y FURIPS 2 y necesitas que cada uno lleve su número de factura al inicio.</td><td>Un ZIP con todos los FURIPS sueltos. Ej.: <code>7259802_FURIPS1760….txt</code>.</td></tr>
+</table>
+
+<h3>Paso a paso (es igual en las dos herramientas)</h3>
+<ol>
+<li><b>Cargar.</b> Arrastra las carpetas o ZIP a la zona punteada, o usa los botones <b>Carpetas</b> y <b>ZIP(s)</b>. Puedes cargar varias cosas, una tras otra. Si te equivocas, quita una con la ✕ o todo con <b>Limpiar todo</b>. Mientras cargas, la tabla de la derecha ya te muestra cómo quedarán los nombres.</li>
+<li><b>Renombrar y descargar ZIP.</b> Pulsa el botón verde de abajo. El programa sube lo que cargaste (si es mucho, lo hace en tandas y verás el avance) y lo revisa.
+  <ul>
+  <li>Si <b>todo está bien</b> y tus facturas traen guion en el número, se abre una ventana que te pregunta cómo quieres guardarlo (ver abajo). Eliges y se arma el ZIP.</li>
+  <li>Si <b>ninguna factura tiene guion</b>, el ZIP se baja directo.</li>
+  <li>Si hay <b>avisos</b> (algo que conviene mirar), el programa se detiene y no descarga solo: revisa los avisos en la tarjeta «Descargar» y, si todo está bien, pulsa <b>Descargar ZIP</b>.</li>
+  </ul></li>
+<li><b>¿Lo quieres de otra forma?</b> En la tarjeta «Descargar» puedes pulsar <b>Descargar ZIP</b> las veces que quieras, también para bajarlo con la otra forma de escribir el número, mientras no pasen 30 minutos sin usar la pantalla.</li>
+</ol>
+
+<h3>¿Con guion o sin guion?</h3>
+<p>Algunas facturas llevan un guion dentro del número, por ejemplo <code>72-59802</code>. Antes de descargar se abre una ventana y tú decides cómo guardarlo. La elección vale para <b>la carpeta y también para los archivos de adentro</b> que lleven ese número en su nombre.</p>
+<table>
+<tr><th>Opción</th><th>La factura <code>72-59802</code> queda…</th><th>Elígela cuando…</th></tr>
+<tr><td><b>Con guion</b></td><td>Carpeta <code>72-59802</code></td><td>El programa donde vas a cargar los soportes espera el número tal como se ve en la factura.</td></tr>
+<tr><td><b>Sin guion</b></td><td>Carpeta <code>7259802</code></td><td>Tu programa no acepta guiones o ya trabajas los números pegados.</td></tr>
+</table>
+<p>Si ninguna factura tiene guion, la ventana no aparece (la pantalla te lo dice) y el ZIP baja directo. Las facturas sin guion (como <code>7259802</code>) quedan igual en las dos opciones.</p>
+<p><b>Cómo se saca el número de factura del nombre de la carpeta:</b> los dos primeros bloques separados por guion son el código de la entidad y se descartan; lo que sigue es la factura.</p>
+<table>
+<tr><th>Nombre original</th><th>Con guion</th><th>Sin guion</th></tr>
+<tr><td><code>668505-34-7259802</code></td><td><code>7259802</code></td><td><code>7259802</code></td></tr>
+<tr><td><code>668505-34-72-59802</code></td><td><code>72-59802</code></td><td><code>7259802</code></td></tr>
+<tr><td><code>72-59802</code> (ya viene sola)</td><td><code>72-59802</code></td><td><code>7259802</code></td></tr>
+</table>
+
+<h3>Qué hace cada parte de la pantalla</h3>
+<table>
+<tr><th>Parte</th><th>Para qué es</th></tr>
+<tr><td><b>El robot y sus tres cuadros</b> (Total, OK, Avisos)</td><td><b>Total</b>: carpetas de factura encontradas. <b>OK</b>: las que están listas sin nada raro. <b>Avisos</b>: cosas que necesitan que las revises. El engranaje del robot gira mientras trabaja.</td></tr>
+<tr><td><b>Zona punteada, Carpetas, ZIP(s), Elementos cargados</b></td><td>Cargar lo que vas a procesar y ver qué llevas cargado.</td></tr>
+<tr><td><b>Panel «Backblaze B2» (oscuro)</b></td><td>Es la copia de respaldo en la nube. <b>Copias</b>: cuántos ZIP hay guardados; <b>MB usados</b>: el espacio que ocupan; <b>Horas</b>: cuánto dura cada copia antes de borrarse sola. La pestaña <b>Archivos</b> lista las copias. El botón rojo <b>Limpiar todo</b> borra las copias y lo que tienes cargado (te pide confirmar). Es el mismo espacio para RenomBot y FURIPSBot. Si dice «Sin conexión», las copias no están activadas en este servidor y el botón solo quita lo cargado en pantalla. Arriba, el botón <b>B2</b> con punto verde indica que las copias están activas.</td></tr>
+<tr><td><b>Vista previa / Resultado</b></td><td>Mientras cargas muestra una vista previa de los nombres de las carpetas. Después de pulsar el botón verde muestra el resultado real. Los ZIP dicen «se lee al procesar» porque su contenido solo se conoce al abrirlos.</td></tr>
+<tr><td><b>Registro</b></td><td>Lo que fue pasando, en orden. Si algo falla, aquí dice qué archivo y por qué. El botón de copiar sirve para mandarlo a soporte.</td></tr>
+<tr><td><b>Avisos en amarillo</b></td><td>Cosas que debes mirar antes de usar el ZIP: por ejemplo, dos carpetas distintas que quedarían con el mismo número (la segunda se llama <code>7259802_2</code>), o archivos que venían sueltos.</td></tr>
+<tr><td><b>Botón «?» (arriba a la derecha)</b></td><td>Abre este manual. El botón «Listo» te dice si el programa está libre o trabajando.</td></tr>
+{% if auth_on %}<tr><td><b>Salir</b></td><td>Cierra tu sesión. La clave se vuelve a pedir al entrar.</td></tr>{% endif %}
+</table>
+
+<h3>Cosas que el programa hace solo</h3>
+<ul>
+<li>Quita carpetas que no sirven (Descargas, Temp, Desktop y la marca de fecha de la descarga masiva como <code>DescargaMasiva-202605291006</code>).</li>
+<li>Abre ZIP que vienen dentro de otro ZIP.</li>
+<li>Ignora archivos que crea el sistema (<code>Thumbs.db</code>, <code>.DS_Store</code>…).</li>
+<li>Cambia los caracteres que Windows no permite en nombres.</li>
+<li>Si dos archivos quedarían con el mismo nombre, al segundo le agrega <code>(2)</code> y te avisa.</li>
+</ul>
+
+<h3>Si algo no sale bien</h3>
+<table>
+<tr><th>Qué pasa</th><th>Qué hacer</th></tr>
+{% if auth_on %}<tr><td>Dice que la sesión terminó / pide la clave otra vez</td><td>Entra de nuevo con la clave. Tu trabajo en el servidor puede haberse borrado; vuelve a cargar y a pulsar «Renombrar y descargar ZIP».</td></tr>{% endif %}
+<tr><td>«Tu trabajo ya no está en el servidor»</td><td>Pasaron más de 30 minutos sin usarlo o el servidor se reinició. Pulsa «Renombrar y descargar ZIP» otra vez (lo cargado sigue en tu pantalla).</td></tr>
+<tr><td>Un archivo se omitió por grande</td><td>El límite es de {{ max_upload_mb }} MB por archivo. Pártelo o súbelo por aparte.</td></tr>
+<tr><td>Dice que la carga es demasiado grande en total</td><td>El límite por trabajo es de {{ max_job_mb }} MB. Procesa por lotes: descarga el ZIP, pulsa «Limpiar todo» y carga el siguiente lote.</td></tr>
+<tr><td>Un ZIP «está dañado» o «tiene contraseña»</td><td>Vuelve a bajarlo del origen; si tiene contraseña, ábrelo en tu computador y súbelo ya descomprimido (como carpeta).</td></tr>
+<tr><td>FURIPSBot dice que no encontró FURIPS</td><td>Los archivos deben llamarse <code>FURIPS1…</code> o <code>FURIPS2…</code> y estar dentro de una carpeta por factura.</td></tr>
+<tr><td>Se ven mal los íconos o las letras</td><td>Recarga con Ctrl + F5. Si sigue, avisa a soporte.</td></tr>
+</table>
+
+<h3>Privacidad</h3>
+<p>Lo que subes se guarda <b>solo en el servidor</b>, en una zona temporal, y se borra solo cuando pasan 30 minutos sin usar la pantalla (o al pulsar «Limpiar todo»). {% if auth_on %}La herramienta pide clave para entrar. Aun así, no dejes abierta la pantalla en un computador compartido: usa <b>Salir</b>.{% else %}Esta página no pide clave: cualquiera que tenga el enlace puede usarla, así que compártelo solo con quien deba usarla.{% endif %}</p>
+</div>

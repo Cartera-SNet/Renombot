@@ -1,6 +1,5 @@
 FROM python:3.12-slim
 
-# Configuración del sistema
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
@@ -8,21 +7,19 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 
-# Instalar dependencias del sistema
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc \
-    && rm -rf /var/lib/apt/lists/*
-
-# Instalar dependencias Python
+# Dependencias (todas son Python puro: no hace falta compilador)
 COPY requirements.txt .
 RUN pip install -r requirements.txt
 
-# Copiar código fuente
+# Código
 COPY . .
 
-# Exponer puerto (Railway usa $PORT en runtime)
+# El programa NO corre como administrador dentro del contenedor
+RUN useradd --create-home --uid 10001 app && chown -R app:app /app
+USER app
+
 EXPOSE 8080
 
-# Comando de inicio usando path absoluto de python para gunicorn
-# $PORT es inyectado por Railway en runtime
-CMD ["sh", "-c", "gunicorn app:app --bind 0.0.0.0:${PORT:-8080} --workers 1 --threads 8 --worker-class gthread --timeout 300 --graceful-timeout 30 --keep-alive 75 --access-logfile - --error-logfile -"]
+# IMPORTANTE: 1 solo worker. Los trabajos viven en este proceso (ver MANUAL_DE_USUARIO.md).
+# $PORT lo pone Railway al arrancar (lo lee gunicorn.conf.py). El registro sale en JSON: ver docs/railway.md.
+CMD ["gunicorn", "wsgi:app", "-c", "gunicorn.conf.py"]

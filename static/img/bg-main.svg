@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1506 780" preserveAspectRatio="none">
+  <defs>
+    <filter id="soft1" filterUnits="userSpaceOnUse" x="-300" y="-300" width="2100" height="1400"><feGaussianBlur stdDeviation="16"/></filter>
+    <filter id="soft2" filterUnits="userSpaceOnUse" x="-300" y="-300" width="2100" height="1400"><feGaussianBlur stdDeviation="30"/></filter>
+    <linearGradient id="rb" gradientUnits="userSpaceOnUse" x1="760" y1="775" x2="1500" y2="500">
+      <stop offset="0" stop-color="#04b9be"/><stop offset=".33" stop-color="#2dc2b2"/><stop offset=".62" stop-color="#60cc98"/>
+      <stop offset=".82" stop-color="#78d383"/><stop offset="1" stop-color="#8ada59"/>
+    </linearGradient>
+    <linearGradient id="lt" gradientUnits="userSpaceOnUse" x1="0" y1="540" x2="0" y2="780">
+      <stop offset="0" stop-color="#018ca4"/><stop offset="1" stop-color="#02b2bb"/>
+    </linearGradient>
+  </defs>
+  <!-- resplandor azul claro alrededor de las olas -->
+  <path d="M-10,512 C60,565 180,650 307,760 L345,790" fill="none" stroke="#9fdcee" stroke-width="130" opacity=".85" filter="url(#soft2)"/>
+  <path d="M650,800 L690,780 L743,760 L802,740 L852,720 L896,700 L937,680 L976,660 L1014,640 L1054,620 L1096,600 L1152,580 L1228,560 L1300,550 L1371,540 L1440,512 L1520,484"
+        fill="none" stroke="#a6dff0" stroke-width="84" stroke-linejoin="round" opacity=".8" filter="url(#soft1)"/>
+  <path d="M300,790 C420,770 560,742 690,780" fill="none" stroke="#a6dff0" stroke-width="70" opacity=".55" filter="url(#soft1)"/>
+  <!-- pieza azul verdosa de abajo a la izquierda -->
+  <path fill="url(#lt)" d="M-10,512 C60,565 180,650 307,760 L345,790 L-10,790 Z"/>
+  <!-- ola principal: azul verdoso abajo, verde arriba a la derecha -->
+  <path fill="url(#rb)" d="M650,800 L690,780 L743,760 L802,740 L852,720 L896,700 L937,680 L976,660 L1014,640 L1054,620 L1096,600 L1152,580 L1228,560 L1300,550 L1371,540 L1440,512 L1520,484 L1520,549 L1440,561 L1380,563 L1320,569 L1266,580 L1196,600 L1148,620 L1108,640 L1073,660 L1043,680 L1013,700 L983,720 L956,740 L926,760 L900,780 L880,800 Z"/>
+</svg>

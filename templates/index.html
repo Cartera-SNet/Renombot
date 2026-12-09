@@ -3,1201 +3,214 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="icon" type="image/x-icon" href="/static/favicon.ico">
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
 <title>SIS · Herramientas</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-<style>
-*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-:root {
-  --bg:       #eef1f8;
-  --surface:  #ffffff;
-  --border:   #e2e8f0;
-  --border2:  #cbd5e1;
-  --text:     #0f172a;
-  --muted:    #64748b;
-  --faint:    #94a3b8;
-  --indigo:   #4f46e5;
-  --indigo-h: #4338ca;
-  --indigo-l: #eef2ff;
-  --green:    #10b981;
-  --green-l:  #d1fae5;
-  --amber:    #f59e0b;
-  --red:      #ef4444;
-  --purple:   #7c3aed;
-  --purple-l: #faf5ff;
-  --log-bg:   #0d1117;
-  --radius:   14px;
-  --shadow:   0 1px 3px rgba(0,0,0,.07), 0 1px 2px rgba(0,0,0,.04);
-  --shadow-md:0 4px 20px rgba(0,0,0,.09);
-}
-body { font-family:'Inter',sans-serif; background:var(--bg); color:var(--text); min-height:100vh; font-size:14px; }
-
-/* ── TOPBAR ── */
-.topbar {
-  background:var(--surface); border-bottom:1px solid var(--border);
-  padding:0 2rem; height:56px;
-  display:flex; align-items:center; gap:1rem;
-  position:sticky; top:0; z-index:50;
-  box-shadow:var(--shadow);
-}
-.topbar-logo { height:34px; width:auto; object-fit:contain; }
-.topbar-divider { width:1px; height:28px; background:var(--border); }
-.topbar-name { font-size:15px; font-weight:700; color:var(--text); }
-.topbar-name span { color:var(--indigo); }
-.topbar-sub { font-size:11px; color:var(--faint); margin-top:1px; }
-
-/* App switcher */
-.app-switcher {
-  margin-left:auto;
-  display:flex; gap:4px;
-  background:var(--bg); border:1px solid var(--border);
-  border-radius:10px; padding:3px;
-}
-.app-tab {
-  display:flex; align-items:center; gap:6px;
-  padding:5px 14px; border-radius:7px;
-  font-size:12px; font-weight:600;
-  border:none; background:none; cursor:pointer;
-  color:var(--muted); transition:all .18s;
-}
-.app-tab:hover { color:var(--text); background:var(--surface); }
-.app-tab.active { background:var(--surface); color:var(--indigo); box-shadow:0 1px 4px rgba(0,0,0,.08); }
-.app-tab.active.furips { color:var(--purple); }
-.app-tab i { font-size:11px; }
-
-/* B2 pill + status pill */
-.topbar-b2 {
-  display:flex; align-items:center; gap:8px;
-  background:var(--bg); border:1px solid var(--border);
-  border-radius:20px; padding:5px 13px;
-  font-size:12px; font-weight:500; color:var(--muted);
-}
-.b2-dot { width:8px; height:8px; border-radius:50%; background:var(--border2); flex-shrink:0; transition:background .3s; }
-.b2-dot.connected { background:var(--green); }
-.b2-dot.error { background:var(--red); }
-
-.topbar-status {
-  display:flex; align-items:center; gap:7px;
-  background:var(--bg); border:1px solid var(--border);
-  border-radius:20px; padding:5px 13px;
-  font-size:12px; font-weight:500; color:var(--muted);
-}
-.sdot { width:8px; height:8px; border-radius:50%; background:var(--border2); flex-shrink:0; transition:background .3s; }
-.sdot.running { background:var(--amber); animation:pulse 1.4s infinite; }
-.sdot.done { background:var(--green); }
-@keyframes pulse { 0%,100%{transform:scale(1);opacity:1} 50%{transform:scale(1.3);opacity:.6} }
-
-/* ── LAYOUT ── */
-.layout { max-width:1280px; margin:0 auto; padding:1.5rem 2rem 2rem; display:grid; grid-template-columns:360px 1fr; gap:1.25rem; align-items:start; }
-@media(max-width:800px){.layout{grid-template-columns:1fr;}}
-
-/* ── CARD ── */
-.card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); box-shadow:var(--shadow); overflow:hidden; }
-.card-head { display:flex; align-items:center; gap:8px; padding:.65rem 1rem; border-bottom:1px solid var(--border); background:#fafbfe; font-size:11px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.07em; }
-.card-head i { color:var(--indigo); font-size:11px; }
-.card-head .cnt { margin-left:auto; font-weight:500; color:var(--faint); text-transform:none; letter-spacing:0; }
-.card-body { padding:1rem; }
-
-/* ── HERO RENOMBOT ── */
-.hero { background:linear-gradient(135deg,#1e1b4b 0%,#312e81 60%,#1e3a5f 100%); border-radius:var(--radius); padding:1.25rem 1rem 1rem; display:flex; align-items:center; gap:1rem; box-shadow:var(--shadow-md); margin-bottom:1.25rem; }
-#robotSvg { width:80px; height:80px; flex-shrink:0; filter:drop-shadow(0 4px 12px rgba(99,102,241,.5)); }
-.hero-info { flex:1; }
-.hero-msg { font-size:14px; font-weight:600; color:#e2e8f0; margin-bottom:.6rem; }
-.hero-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; }
-.hstat { background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.1); border-radius:10px; padding:.5rem .4rem; text-align:center; }
-.hstat .n { font-size:20px; font-weight:700; font-family:monospace; color:#fff; }
-.hstat .l { font-size:10px; color:rgba(255,255,255,.45); margin-top:1px; text-transform:uppercase; letter-spacing:.04em; }
-.hstat.g .n { color:#6ee7b7; }
-.hstat.r .n { color:#fca5a5; }
-
-/* ── HERO FURIPSBOT ── */
-.furips-hero { background:linear-gradient(135deg,#2d1b69 0%,#4c1d95 60%,#1e1b4b 100%); border-radius:var(--radius); padding:1.25rem 1rem 1rem; display:flex; align-items:center; gap:1rem; box-shadow:var(--shadow-md); margin-bottom:1.25rem; }
-.furips-icon { width:80px; height:80px; flex-shrink:0; display:flex; align-items:center; justify-content:center; background:rgba(139,92,246,.2); border:2px solid rgba(139,92,246,.4); border-radius:16px; font-size:32px; filter:drop-shadow(0 4px 12px rgba(139,92,246,.5)); }
-.furips-info { flex:1; }
-.furips-msg { font-size:14px; font-weight:600; color:#e2e8f0; margin-bottom:.6rem; }
-.furips-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; }
-.fstat { background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.1); border-radius:10px; padding:.5rem .4rem; text-align:center; }
-.fstat .n { font-size:20px; font-weight:700; font-family:monospace; color:#fff; }
-.fstat .l { font-size:10px; color:rgba(255,255,255,.45); margin-top:1px; text-transform:uppercase; letter-spacing:.04em; }
-.fstat.g .n { color:#6ee7b7; }
-.fstat.r .n { color:#fca5a5; }
-
-/* ── DROP ZONE ── */
-.drop-zone { border:2px dashed var(--border2); background:#f8fafc; border-radius:12px; padding:1.4rem 1rem; text-align:center; cursor:pointer; transition:all .2s; margin-bottom:.9rem; }
-.drop-zone:hover,.drop-zone.over { border-color:var(--indigo); background:var(--indigo-l); }
-.drop-zone i { font-size:22px; color:var(--faint); display:block; margin-bottom:6px; transition:color .2s; }
-.drop-zone:hover i,.drop-zone.over i { color:var(--indigo); }
-.drop-zone p { font-size:13px; font-weight:500; color:var(--text); }
-.drop-zone small { font-size:11px; color:var(--faint); }
-.drop-zone.purple:hover,.drop-zone.purple.over { border-color:var(--purple); background:var(--purple-l); }
-.drop-zone.purple:hover i,.drop-zone.purple.over i { color:var(--purple); }
-
-/* ── ADD ROW / BTN-ADD ── */
-.add-row { display:grid; grid-template-columns:1fr 1fr; gap:.6rem; margin-bottom:.9rem; }
-.btn-add { display:flex; align-items:center; justify-content:center; gap:7px; padding:8px 12px; border-radius:9px; border:1.5px solid var(--border2); background:var(--surface); color:var(--text); font-size:13px; font-weight:500; cursor:pointer; transition:all .15s; }
-.btn-add:hover { border-color:var(--indigo); color:var(--indigo); background:var(--indigo-l); }
-.btn-add.p:hover { border-color:var(--purple); color:var(--purple); background:var(--purple-l); }
-
-/* ── CHIPS ── */
-.chips-section { margin-bottom:.9rem; }
-.chips-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:.5rem; }
-.chips-header span { font-size:11px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
-.btn-clear-txt { font-size:11px; color:var(--red); background:none; border:none; cursor:pointer; font-weight:500; display:flex; align-items:center; gap:4px; }
-.btn-clear-txt:hover { opacity:.75; }
-.chips-wrap { display:flex; flex-wrap:wrap; gap:5px; max-height:80px; overflow-y:auto; padding-right:2px; }
-.chips-wrap::-webkit-scrollbar { width:3px; }
-.chips-wrap::-webkit-scrollbar-thumb { background:var(--border2); border-radius:2px; }
-.chip { display:flex; align-items:center; gap:4px; padding:3px 8px; border-radius:6px; font-size:11px; font-family:monospace; background:#f1f5f9; border:1px solid var(--border); color:var(--text); max-width:160px; }
-.chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.chip.zip { background:#faf5ff; border-color:#ddd6fe; }
-.chip-x { background:none; border:none; color:var(--faint); cursor:pointer; padding:0; font-size:12px; line-height:1; flex-shrink:0; }
-.chip-x:hover { color:var(--red); }
-.chips-empty { font-size:12px; color:var(--faint); }
-
-/* ── B2 PANEL ── */
-.b2-panel { background:linear-gradient(135deg,#0f172a 0%,#1e293b 100%); border-radius:12px; padding:.9rem 1rem; margin-bottom:.9rem; border:1px solid rgba(255,255,255,.06); }
-.b2-panel-head { display:flex; align-items:center; gap:8px; margin-bottom:.7rem; }
-.b2-panel-head i { color:#38bdf8; font-size:14px; }
-.b2-panel-head span { font-size:11px; font-weight:700; color:#94a3b8; text-transform:uppercase; letter-spacing:.08em; flex:1; }
-.b2-panel-head .b2-badge { font-size:10px; padding:2px 8px; border-radius:20px; background:rgba(56,189,248,.15); color:#38bdf8; font-weight:600; }
-.b2-stats { display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; margin-bottom:.7rem; }
-.b2-stat { background:rgba(255,255,255,.05); border:1px solid rgba(255,255,255,.08); border-radius:8px; padding:.4rem .3rem; text-align:center; }
-.b2-stat .n { font-size:14px; font-weight:700; font-family:monospace; color:#e2e8f0; }
-.b2-stat .l { font-size:9px; color:rgba(255,255,255,.35); margin-top:1px; text-transform:uppercase; }
-.btn-clear-b2 { width:100%; padding:8px; background:rgba(239,68,68,.15); border:1px solid rgba(239,68,68,.3); color:#fca5a5; font-size:12px; font-weight:600; border-radius:8px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:7px; transition:all .2s; }
-.btn-clear-b2:hover { background:rgba(239,68,68,.25); border-color:rgba(239,68,68,.5); }
-.btn-clear-b2:disabled { opacity:.4; cursor:not-allowed; }
-
-/* ── BOTONES PRINCIPALES ── */
-.btn-run { width:100%; padding:11px; background:linear-gradient(135deg,var(--indigo) 0%,#6366f1 100%); color:#fff; font-size:14px; font-weight:600; border:none; border-radius:10px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; box-shadow:0 4px 14px rgba(79,70,229,.35); transition:all .2s; }
-.btn-run:hover { transform:translateY(-1px); box-shadow:0 6px 18px rgba(79,70,229,.4); }
-.btn-run:disabled { opacity:.5; cursor:not-allowed; transform:none; box-shadow:none; }
-.btn-run.purple { background:linear-gradient(135deg,var(--purple) 0%,#8b5cf6 100%); box-shadow:0 4px 14px rgba(124,58,237,.35); }
-.btn-run.purple:hover { box-shadow:0 6px 18px rgba(124,58,237,.4); }
-.btn-dl { width:100%; padding:10px; background:linear-gradient(135deg,var(--green) 0%,#059669 100%); color:#fff; font-size:13px; font-weight:600; border:none; border-radius:10px; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:8px; box-shadow:0 4px 12px rgba(16,185,129,.3); text-decoration:none; margin-top:.6rem; animation:popIn .3s ease; }
-.btn-dl:hover { opacity:.9; }
-.btn-dl:disabled { opacity:.5; cursor:not-allowed; }
-@keyframes popIn { from{transform:scale(.95);opacity:.5} to{transform:scale(1);opacity:1} }
-
-/* ── FURIPS LOADED INFO ── */
-.furips-loaded { background:#faf5ff; border:1px solid #ddd6fe; border-radius:10px; padding:.7rem 1rem; margin-bottom:.9rem; display:none; }
-.furips-loaded-title { font-size:11px; font-weight:600; color:#6d28d9; text-transform:uppercase; letter-spacing:.06em; margin-bottom:.4rem; }
-.furips-folder-name { font-size:13px; font-weight:600; color:var(--text); display:flex; align-items:center; gap:7px; }
-.furips-file-count { font-size:11px; color:var(--muted); margin-top:3px; }
-
-/* ── PREVIEW ── */
-.prev-list { max-height:180px; overflow-y:auto; }
-.prev-list::-webkit-scrollbar { width:4px; }
-.prev-list::-webkit-scrollbar-thumb { background:var(--border2); border-radius:2px; }
-.prev-row { display:flex; align-items:center; gap:8px; padding:6px 1rem; border-bottom:1px solid var(--border); font-size:12px; font-family:monospace; }
-.prev-row:last-child { border-bottom:none; }
-.prev-old { color:var(--faint); flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.prev-arr { color:var(--border2); flex-shrink:0; font-size:10px; }
-.prev-new { color:var(--indigo); font-weight:700; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.prev-new.purple { color:var(--purple); }
-.prev-badge { font-size:10px; padding:2px 7px; border-radius:20px; flex-shrink:0; background:var(--indigo-l); color:var(--indigo); font-weight:600; font-family:sans-serif; }
-.prev-badge.purple { background:var(--purple-l); color:var(--purple); }
-.prev-empty { padding:2rem 1rem; text-align:center; font-size:12px; color:var(--faint); }
-
-/* ── LOG TERMINAL ── */
-.log-card { display:flex; flex-direction:column; }
-.log-topbar { display:flex; align-items:center; gap:6px; padding:8px 12px; background:#161b27; border-bottom:1px solid rgba(255,255,255,.06); }
-.mac { width:11px; height:11px; border-radius:50%; }
-.log-title { font-size:11px; color:#475569; font-family:monospace; margin-left:4px; flex:1; }
-.log-action { background:none; border:none; color:#334155; cursor:pointer; font-size:12px; transition:color .15s; padding:0 4px; }
-.log-action:hover { color:#94a3b8; }
-.logbox { background:var(--log-bg); font-family:'SF Mono','Fira Code',monospace; font-size:.72rem; line-height:1.6; height:240px; overflow-y:auto; padding:.5rem 0; }
-.logbox::-webkit-scrollbar { width:5px; }
-.logbox::-webkit-scrollbar-track { background:#1e293b; }
-.logbox::-webkit-scrollbar-thumb { background:#2d3748; border-radius:3px; }
-.ll { display:flex; gap:10px; padding:1px 12px; border-left:3px solid transparent; }
-.ll .ts { color:#2d3748; flex-shrink:0; }
-.ll.info { border-left-color:#3b82f6; } .ll.info .lm { color:#93c5fd; }
-.ll.ok   { border-left-color:#10b981; } .ll.ok   .lm { color:#a7f3d0; }
-.ll.warn { border-left-color:#f59e0b; } .ll.warn .lm { color:#fde68a; }
-.ll.error{ border-left-color:#ef4444; } .ll.error .lm { color:#fca5a5; }
-.ll.head { border-left-color:transparent; } .ll.head .lm { color:#e2e8f0; font-weight:600; }
-.cursor { display:inline-block; width:7px; height:12px; background:#10b981; border-radius:1px; animation:blink .8s step-end infinite; vertical-align:middle; margin-left:2px; }
-@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0} }
-
-/* ── TOAST ── */
-#toastBox { position:fixed; bottom:1.5rem; right:1.5rem; z-index:999; display:flex; flex-direction:column; gap:8px; pointer-events:none; }
-.toast { pointer-events:auto; border-radius:10px; padding:9px 14px; font-size:13px; font-weight:500; display:flex; align-items:center; gap:8px; border:1px solid; box-shadow:var(--shadow-md); animation:popIn .25s ease; }
-.toast.ok    { background:#f0fdf4; border-color:#bbf7d0; color:#065f46; }
-.toast.warn  { background:#fffbeb; border-color:#fde68a; color:#92400e; }
-.toast.error { background:#fff1f2; border-color:#fecaca; color:#991b1b; }
-.toast.info  { background:#eff6ff; border-color:#bfdbfe; color:#1e40af; }
-</style>
+<link rel="stylesheet" href="/static/vendor/fontawesome/css/all.min.css">
+<link rel="stylesheet" href="/static/style.css?v={{ version }}">
 </head>
 <body>
+{% from '_robot.html' import robot %}
+<div class="bg-waves" aria-hidden="true"></div>
+<img class="brand-mark" src="/static/SIS.png" alt="" aria-hidden="true">
 
-<!-- TOPBAR -->
-<header class="topbar">
-  <img src="/static/SIS.png" alt="SIS" class="topbar-logo">
-  <div class="topbar-divider"></div>
-  <div>
-    <div class="topbar-name">SIS <span>· Herramientas</span></div>
-    <div class="topbar-sub">Servicios Integrales en Sistemas</div>
-  </div>
-
-  <div class="app-switcher">
-    <button class="app-tab active" id="tabRenom" onclick="switchApp('renom')">
-      <i class="fas fa-magic"></i> RenomBot
-    </button>
-    <button class="app-tab" id="tabFurips" onclick="switchApp('furips')">
-      <i class="fas fa-file-invoice"></i> FURIPSBot
-    </button>
-  </div>
-
-  <div class="topbar-b2" id="b2Pill" style="display:none">
-    <div class="b2-dot" id="b2Dot"></div>
-    <span id="b2Label">Backblaze</span>
-  </div>
-
-  <div class="topbar-status">
-    <div class="sdot" id="sdot"></div>
-    <span id="sLabel">Listo</span>
-  </div>
-</header>
-
-<!-- TOAST (global, fuera de ambas apps) -->
-<div id="toastBox"></div>
-
-<!-- ══════════ APP: RENOMBOT ══════════ -->
-<div id="renomApp">
+{# ───────── Un panel completo por herramienta (RenomBot y FURIPSBot comparten estructura) ───────── #}
+{% macro panel(p, kind) %}
+<div id="{{ p }}App" class="bot-app{% if p == 'f' %} hidden{% endif %}" data-kind="{{ kind }}">
 <div class="layout">
 
-  <div>
-    <!-- Hero robot -->
+  <div class="col-left">
     <div class="hero">
-      <svg id="robotSvg" viewBox="0 0 120 158" xmlns="http://www.w3.org/2000/svg">
-        <line x1="60" y1="22" x2="60" y2="11" stroke="#6366f1" stroke-width="2.5" stroke-linecap="round"/>
-        <circle cx="60" cy="7" r="5" fill="#6366f1"/>
-        <rect x="29" y="22" width="62" height="44" rx="11" fill="#3730a3" stroke="#4338ca" stroke-width=".8"/>
-        <rect x="20" y="30" width="10" height="20" rx="5" fill="#312e81"/>
-        <rect x="90" y="30" width="10" height="20" rx="5" fill="#312e81"/>
-        <rect x="37" y="31" width="46" height="22" rx="7" fill="#1e1b4b"/>
-        <circle id="eyeL" cx="49" cy="42" r="5.5" fill="#6366f1"/>
-        <circle id="eyeR" cx="71" cy="42" r="5.5" fill="#6366f1"/>
-        <circle cx="49" cy="42" r="2.8" fill="#1d4ed8"/><circle cx="71" cy="42" r="2.8" fill="#1d4ed8"/>
-        <circle cx="51" cy="40" r="1" fill="white" opacity=".6"/><circle cx="73" cy="40" r="1" fill="white" opacity=".6"/>
-        <rect x="44" y="55" width="32" height="7" rx="3.5" fill="#1e1b4b"/>
-        <line x1="52" y1="55" x2="52" y2="62" stroke="#312e81" stroke-width="1"/>
-        <line x1="60" y1="55" x2="60" y2="62" stroke="#312e81" stroke-width="1"/>
-        <line x1="68" y1="55" x2="68" y2="62" stroke="#312e81" stroke-width="1"/>
-        <g id="gearGroup" opacity="0">
-          <circle cx="60" cy="41" r="11" fill="#0f172a" opacity=".6"/>
-          <g id="gear" fill="#fbbf24">
-            <circle cx="60" cy="41" r="5"/><circle cx="60" cy="41" r="2" fill="#0f172a"/>
-            <rect x="58.5" y="29" width="3" height="5" rx="1"/><rect x="58.5" y="48" width="3" height="5" rx="1"/>
-            <rect x="48" y="39.5" width="5" height="3" rx="1"/><rect x="67" y="39.5" width="5" height="3" rx="1"/>
-            <g transform="rotate(45,60,41)">
-              <rect x="58.5" y="29" width="3" height="5" rx="1"/><rect x="58.5" y="48" width="3" height="5" rx="1"/>
-              <rect x="48" y="39.5" width="5" height="3" rx="1"/><rect x="67" y="39.5" width="5" height="3" rx="1"/>
-            </g>
-          </g>
-        </g>
-        <rect x="50" y="66" width="20" height="12" rx="5" fill="#312e81"/>
-        <rect x="17" y="78" width="86" height="56" rx="11" fill="#3730a3" stroke="#4338ca" stroke-width=".8"/>
-        <rect x="27" y="86" width="66" height="40" rx="7" fill="#1e1b4b"/>
-        <circle cx="43" cy="98" r="4.5" fill="#10b981" opacity=".9"/>
-        <circle cx="60" cy="98" r="4.5" fill="#f59e0b" opacity=".9"/>
-        <circle cx="77" cy="98" r="4.5" fill="#ef4444" opacity=".9"/>
-        <rect x="33" y="110" width="54" height="8" rx="4" fill="#0f172a"/>
-        <rect id="loadBar" x="33" y="110" width="0" height="8" rx="4" fill="#6366f1"/>
-        <text id="chestTxt" x="60" y="121" text-anchor="middle" font-family="monospace" font-size="5" fill="#6366f1" opacity=".9">LISTO</text>
-        <rect x="4" y="80" width="14" height="44" rx="7" fill="#312e81" stroke="#4338ca" stroke-width=".5"/>
-        <rect x="102" y="80" width="14" height="44" rx="7" fill="#312e81" stroke="#4338ca" stroke-width=".5"/>
-        <rect x="35" y="134" width="18" height="17" rx="5" fill="#312e81"/><rect x="67" y="134" width="18" height="17" rx="5" fill="#312e81"/>
-        <rect x="32" y="147" width="23" height="9" rx="4.5" fill="#4338ca"/><rect x="65" y="147" width="23" height="9" rx="4.5" fill="#4338ca"/>
-      </svg>
+      <div class="hero-robot">{{ robot(p) }}</div>
       <div class="hero-info">
-        <div class="hero-msg" id="heroMsg">Esperando elementos</div>
+        <div class="hero-msg" id="{{ p }}-heroMsg">Esperando elementos</div>
         <div class="hero-stats">
-          <div class="hstat"><div class="n" id="sTotal">0</div><div class="l">Total</div></div>
-          <div class="hstat g"><div class="n" id="sOk">0</div><div class="l">OK</div></div>
-          <div class="hstat r"><div class="n" id="sErr">0</div><div class="l">Errores</div></div>
+          <div class="hstat"><i class="fa-solid fa-file-lines"></i><div class="n" id="{{ p }}-sCar">0</div><div class="l">Total</div></div>
+          <div class="hstat g"><i class="fa-solid fa-circle-check"></i><div class="n" id="{{ p }}-sArc">0</div><div class="l">OK</div></div>
+          <div class="hstat r"><i class="fa-solid fa-circle-xmark"></i><div class="n" id="{{ p }}-sAvi">0</div><div class="l">Avisos</div></div>
         </div>
       </div>
     </div>
 
-    <!-- Card carga -->
-    <div class="card">
-      <div class="card-head"><i class="fas fa-upload"></i> Cargar elementos</div>
-      <div class="card-body" style="display:flex;flex-direction:column;gap:.8rem">
-        <div class="drop-zone" id="dropZone"
-          ondragover="doDrag(event,'over')" ondragleave="doDrag(event,'leave')" ondrop="doDrag(event,'drop')">
-          <i class="fas fa-cloud-upload-alt"></i>
-          <p>Arrastrá carpetas o ZIPs aquí</p>
-          <small>Carpetas y ZIPs — sin diálogos de confirmación</small>
+    <div class="card card-load">
+      <div class="card-head"><i class="fa-solid fa-folder-open"></i> Cargar elementos</div>
+      <div class="card-body load-body">
+        <div class="drop-zone" id="{{ p }}-drop">
+          <i class="fa-solid fa-cloud-arrow-up"></i>
+          {% if kind == 'renom' %}
+          <p>Arrastra carpetas o ZIP aquí</p>
+          <small>Carpetas o ZIP con el número de factura</small>
+          {% else %}
+          <p>Arrastra carpetas o ZIP aquí</p>
+          <small>Una carpeta por factura, con sus FURIPS 1 y 2</small>
+          {% endif %}
         </div>
         <div class="add-row">
           <label class="btn-add">
-            <i class="fas fa-folder" style="color:#f59e0b"></i> Carpeta
-            <input type="file" id="folderInput" webkitdirectory style="display:none">
+            <i class="fa-solid fa-folder" style="color:#6cc24a"></i> Carpetas
+            <input type="file" id="{{ p }}-folderInput" webkitdirectory style="display:none">
           </label>
           <label class="btn-add">
-            <i class="fas fa-file-zipper" style="color:#8b5cf6"></i> ZIP(s)
-            <input type="file" id="zipInput" multiple accept=".zip" style="display:none">
+            <i class="fa-solid fa-file-zipper" style="color:#7c3aed"></i> ZIP(s)
+            <input type="file" id="{{ p }}-zipInput" multiple accept=".zip" style="display:none">
           </label>
         </div>
         <div class="chips-section">
           <div class="chips-header">
-            <span><i class="fas fa-layer-group" style="color:var(--faint);margin-right:5px"></i>Elementos cargados</span>
-            <button class="btn-clear-txt" id="clearBtn"><i class="fas fa-trash-alt" style="margin-right:4px"></i>Limpiar todo</button>
+            <span><i class="fa-solid fa-list-check"></i> Elementos cargados</span>
+            <button class="btn-clear-txt" id="{{ p }}-clearBtn" type="button"><i class="fa-solid fa-trash-can"></i> Limpiar todo</button>
           </div>
-          <div class="chips-wrap" id="chips"><span class="chips-empty">Sin elementos</span></div>
+          <div class="chips-wrap" id="{{ p }}-chips"><span class="chips-empty">Sin elementos</span></div>
         </div>
 
-        <!-- B2 panel -->
-        <div class="b2-panel">
-          <div class="b2-panel-head">
-            <i class="fab fa-aws"></i><span>Backblaze B2</span>
-            <span class="b2-badge" id="b2Badge">--</span>
+        <div class="b2-panel" id="{{ p }}-b2" data-state="{% if not b2_configured %}off{% elif b2_upload %}on{% else %}idle{% endif %}">
+          <div class="b2-tabs">
+            <button class="b2-tab on" data-tab="stats" type="button"><i class="fa-solid fa-robot"></i> Backblaze B2</button>
+            <button class="b2-tab" data-tab="files" type="button"><i class="fa-solid fa-folder-open"></i> Archivos</button>
           </div>
-          <div class="b2-stats">
-            <div class="b2-stat"><div class="n" id="b2Files">--</div><div class="l">Archivos</div></div>
-            <div class="b2-stat"><div class="n" id="b2Size">--</div><div class="l">MB usados</div></div>
-            <div class="b2-stat"><div class="n" id="b2Folders">--</div><div class="l">Carpetas</div></div>
+          <div class="b2-pane" data-pane="stats">
+            <div class="b2-stats">
+              <div class="b2-stat"><i class="fa-solid fa-file-lines"></i><div class="n" id="{{ p }}-b2Files">0</div><div class="l">Copias</div></div>
+              <div class="b2-stat"><i class="fa-solid fa-cloud-arrow-up"></i><div class="n" id="{{ p }}-b2Size">0</div><div class="l">MB usados</div></div>
+              <div class="b2-stat"><i class="fa-regular fa-calendar-days"></i><div class="n" id="{{ p }}-b2Hours">{{ b2_hours if b2_upload else '—' }}</div><div class="l" title="Cuántas horas se guarda cada copia antes de borrarse sola">Horas</div></div>
+            </div>
+            <div class="b2-note"><i class="fa-solid fa-circle-info"></i> <span id="{{ p }}-b2Note">{% if not b2_configured %}Sin conexión con Backblaze: no se guardan copias.{% elif b2_upload %}Mismo espacio para RenomBot y FURIPSBot: borrar afecta a ambos.{% else %}Las copias automáticas están apagadas. Aquí solo puedes borrar las viejas.{% endif %}</span></div>
           </div>
-          <button class="btn-clear-b2" id="clearB2Btn" onclick="clearB2()">
-            <i class="fas fa-trash-alt"></i> Limpiar Todo (Backblaze + Memoria)
-          </button>
+          <div class="b2-pane hidden" data-pane="files">
+            <div class="b2-files" id="{{ p }}-b2List"><div class="b2-empty">No hay copias guardadas.</div></div>
+          </div>
+          <button class="btn-clear-b2" id="{{ p }}-b2Clear" type="button"><i class="fa-solid fa-trash-can"></i> <span>Limpiar todo ({% if b2_configured %}Backblaze + memoria{% else %}memoria{% endif %})</span></button>
         </div>
 
-        <button class="btn-run" id="runBtn"><i class="fas fa-magic"></i> Renombrar y descargar ZIP</button>
-        <button class="btn-dl" id="dlBtn" style="display:none" onclick="descargarZIP()">
-          <i class="fas fa-download"></i> Descargar Renombrado.zip
+        <button class="btn-run" id="{{ p }}-runBtn" type="button">
+          <i class="fa-solid fa-rocket"></i> <span>Renombrar y descargar ZIP</span>
         </button>
-      </div>
-    </div>
-  </div>
-
-  <div style="display:flex;flex-direction:column;gap:1.25rem">
-    <!-- Preview -->
-    <div class="card">
-      <div class="card-head"><i class="fas fa-eye"></i> Vista previa — carpetas renombradas<span class="cnt" id="prevCount">0 carpetas</span></div>
-      <div class="prev-list" id="prevList"><div class="prev-empty">Agrega carpetas o ZIPs para ver la vista previa</div></div>
-    </div>
-    <!-- Log -->
-    <div class="card log-card" style="overflow:hidden">
-      <div class="log-topbar">
-        <div class="mac" style="background:#ff5f57"></div>
-        <div class="mac" style="background:#febc2e"></div>
-        <div class="mac" style="background:#28c840"></div>
-        <span class="log-title">renombot — output</span>
-        <button class="log-action" onclick="limpiarLog('logBoxR')" title="Limpiar"><i class="fas fa-trash-alt"></i></button>
-        <button class="log-action" onclick="copiarLog('logBoxR')" title="Copiar"><i class="fas fa-copy"></i></button>
-      </div>
-      <div id="logBoxR" class="logbox">
-        <div class="ll info"><span class="ts">--:--:--</span><span class="lm">RenomBot listo. Arrastra carpetas o ZIPs. <span class="cursor"></span></span></div>
-      </div>
-    </div>
-  </div>
-
-</div>
-</div><!-- /renomApp -->
-
-<!-- ══════════ APP: FURIPSBOT ══════════ -->
-<div id="furipsApp" style="display:none">
-<div class="layout">
-
-  <div>
-    <!-- Hero FURIPS -->
-    <div class="furips-hero">
-      <div class="furips-icon">📄</div>
-      <div class="furips-info">
-        <div class="furips-msg" id="furipsMsg">Esperando carpeta de facturas</div>
-        <div class="furips-stats">
-          <div class="fstat"><div class="n" id="fTotal">0</div><div class="l">Facturas</div></div>
-          <div class="fstat g"><div class="n" id="fOk">0</div><div class="l">OK</div></div>
-          <div class="fstat r"><div class="n" id="fErr">0</div><div class="l">Errores</div></div>
-        </div>
+        <div class="progress hidden" id="{{ p }}-upProg"><div></div></div>
       </div>
     </div>
 
-    <!-- Card carga FURIPS -->
-    <div class="card">
-      <div class="card-head"><i class="fas fa-folder-open" style="color:var(--purple)"></i> Cargar carpeta de facturas</div>
+    <div class="card result-card hidden" id="{{ p }}-result">
+      <div class="card-head"><i class="fa-solid fa-download"></i> Descargar</div>
       <div class="card-body" style="display:flex;flex-direction:column;gap:.8rem">
-        <div class="drop-zone purple" id="furipsDrop"
-          ondragover="furipDrag(event,'over')" ondragleave="furipDrag(event,'leave')" ondrop="furipDrag(event,'drop')">
-          <i class="fas fa-folder-tree"></i>
-          <p>Arrastrá la carpeta de facturas aquí</p>
-          <small>Estructura: carpeta raíz → subcarpetas con número de factura → FURIPS1 y FURIPS2</small>
-        </div>
-        <div class="add-row">
-          <label class="btn-add p">
-            <i class="fas fa-folder" style="color:var(--purple)"></i> Carpeta(s)
-            <input type="file" id="furipFolderInput" webkitdirectory style="display:none">
-          </label>
-          <label class="btn-add p">
-            <i class="fas fa-file-zipper" style="color:var(--purple)"></i> ZIP(s)
-            <input type="file" id="furipZipInput" accept=".zip" multiple style="display:none">
-          </label>
-        </div>
+        <div id="{{ p }}-resSummary" class="hint"></div>
+        <div class="no-hyphen hidden" id="{{ p }}-noHyphen"><i class="fa-solid fa-circle-info"></i> Ninguna factura de esta carga tiene guion en el número, así que no tienes que elegir nada.</div>
 
-        <!-- Info cargado -->
-        <div class="furips-loaded" id="furipLoaded">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.4rem">
-            <div class="furips-loaded-title"><i class="fas fa-check-circle" style="color:#10b981;margin-right:5px"></i>Cargado</div>
-            <button class="btn-clear-txt" onclick="furipClear()"><i class="fas fa-trash-alt"></i> Limpiar</button>
-          </div>
-          <div class="furips-folder-name"><i class="fas fa-folder" style="color:var(--purple)"></i><span id="furipFolderName">—</span></div>
-          <div class="furips-file-count" id="furipFileCount">0 archivos en 0 facturas</div>
-        </div>
+        <div class="warn-box hidden" id="{{ p }}-warns"></div>
 
-        <!-- B2 panel compartido (MEJORA 4: mismo bucket, misma gestión) -->
-        <div class="b2-panel">
-          <div class="b2-panel-head">
-            <i class="fab fa-aws"></i><span>Backblaze B2</span>
-            <span class="b2-badge" id="b2BadgeF">--</span>
-          </div>
-          <div class="b2-stats">
-            <div class="b2-stat"><div class="n" id="b2FilesF">--</div><div class="l">Archivos</div></div>
-            <div class="b2-stat"><div class="n" id="b2SizeF">--</div><div class="l">MB usados</div></div>
-            <div class="b2-stat"><div class="n" id="b2FoldersF">--</div><div class="l">Carpetas</div></div>
-          </div>
-          <div style="font-size:10px;color:rgba(255,255,255,.3);text-align:center;margin-bottom:.5rem">
-            ⓘ Bucket compartido con RenomBot — limpiar afecta a ambos
-          </div>
-          <button class="btn-clear-b2" id="clearB2BtnF" onclick="clearB2()">
-            <i class="fas fa-trash-alt"></i> Limpiar Todo (Backblaze + Memoria)
-          </button>
-        </div>
-
-        <button class="btn-run purple" id="furipRunBtn"><i class="fas fa-wand-magic-sparkles"></i> Renombrar y descargar ZIP</button>
-        <button class="btn-dl" id="furipDlBtn" style="display:none" onclick="furipDescargar()">
-          <i class="fas fa-download"></i> Descargar FURIPS_Renombrados.zip
+        <div class="progress hidden" id="{{ p }}-dlProg"><div></div></div>
+        <button class="btn-run" id="{{ p }}-dl" type="button">
+          <i class="fa-solid fa-download"></i> <span>Descargar ZIP</span>
         </button>
+        <div class="dl-again hidden" id="{{ p }}-again">¿No empezó la descarga? <a id="{{ p }}-againLink">Pulsa aquí para bajarlo otra vez</a>.<br>¿Lo quieres con la otra forma de escribir el número? Pulsa «Descargar ZIP» y elige de nuevo.</div>
       </div>
     </div>
   </div>
 
-  <div style="display:flex;flex-direction:column;gap:1.25rem">
-    <!-- Preview FURIPS -->
+  <div class="col-right">
     <div class="card">
-      <div class="card-head"><i class="fas fa-list-check" style="color:var(--purple)"></i> Vista previa — archivos a renombrar<span class="cnt" id="furipPrevCount">0 archivos</span></div>
-      <div class="prev-list" id="furipPrevList"><div class="prev-empty">Carga una carpeta para ver la vista previa</div></div>
+      <div class="card-head"><i class="fa-solid fa-eye"></i> <span id="{{ p }}-prevTitle">Vista previa — carpetas renombradas</span><span class="cnt"><i class="fa-regular fa-file"></i> <span id="{{ p }}-prevCount">0 archivos</span></span></div>
+      <div class="prev-head hidden" id="{{ p }}-prevHead"><span>Como está ahora</span><span></span><span id="{{ p }}-prevColName">Quedará como</span><span>Archivos</span><span></span></div>
+      <div class="prev-list" id="{{ p }}-prevList"><div class="prev-empty"><i class="fa-solid fa-image"></i>Carga una carpeta para ver la vista previa</div></div>
     </div>
-    <!-- Log FURIPS -->
-    <div class="card log-card" style="overflow:hidden">
+    <div class="card log-card">
       <div class="log-topbar">
-        <div class="mac" style="background:#ff5f57"></div>
-        <div class="mac" style="background:#febc2e"></div>
-        <div class="mac" style="background:#28c840"></div>
-        <span class="log-title">furipsbot — output</span>
-        <button class="log-action" onclick="limpiarLog('logBoxF')" title="Limpiar"><i class="fas fa-trash-alt"></i></button>
-        <button class="log-action" onclick="copiarLog('logBoxF')" title="Copiar"><i class="fas fa-copy"></i></button>
+        <span class="mac" style="background:#ff5f57"></span><span class="mac" style="background:#febc2e"></span><span class="mac" style="background:#28c840"></span>
+        <span class="log-title">{{ 'renombot' if kind == 'renom' else 'furipsbot' }} — output</span>
+        <button class="log-action" data-act="clearlog" title="Borrar el registro" type="button"><i class="fa-solid fa-trash-can"></i></button>
+        <button class="log-action" data-act="copylog" title="Copiar el registro (para mandarlo a soporte)" type="button"><i class="fa-regular fa-clone"></i></button>
       </div>
-      <div id="logBoxF" class="logbox">
-        <div class="ll info"><span class="ts">--:--:--</span><span class="lm">FURIPSBot listo. Carga una carpeta de facturas. <span class="cursor"></span></span></div>
+      <div id="{{ p }}-log" class="logbox">
+        <div class="ll info"><span class="lm">--------- RenomBot / FURIPSBot listo. Carga una carpeta de facturas.</span></div>
       </div>
     </div>
   </div>
 
 </div>
-</div><!-- /furipsApp -->
 
-<script>
-'use strict';
-/* ═══════════════════════════════════════════════
-   SIS · Herramientas — v3.4
-   ═══════════════════════════════════════════════ */
-
-// ── App switcher ──────────────────────────────
-function switchApp(app) {
-  document.getElementById('renomApp').style.display  = (app === 'renom')  ? 'block' : 'none';
-  document.getElementById('furipsApp').style.display = (app === 'furips') ? 'block' : 'none';
-  document.getElementById('tabRenom').className  = 'app-tab' + (app === 'renom'  ? ' active' : '');
-  document.getElementById('tabFurips').className = 'app-tab' + (app === 'furips' ? ' active furips' : '');
-}
-
-// ── Shared helpers ────────────────────────────
-function esc(s) {
-  const el = document.createElement('span');
-  el.textContent = String(s);
-  return el.innerHTML;
-}
-
-function toast(msg, tipo) {
-  tipo = tipo || 'info';
-  const box = document.getElementById('toastBox');
-  while (box.children.length >= 5) box.removeChild(box.firstChild);
-  const d = document.createElement('div');
-  d.className = 'toast ' + tipo;
-  const icons = {ok:'fa-check-circle',error:'fa-times-circle',warn:'fa-exclamation-triangle',info:'fa-info-circle'};
-  d.innerHTML = '<i class="fas ' + (icons[tipo]||icons.info) + '"></i>';
-  d.appendChild(document.createTextNode(msg));
-  box.appendChild(d);
-  setTimeout(function(){ if(d.parentNode) d.remove(); }, 4000);
-}
-
-function logUI(boxId, msg, level) {
-  level = level || 'info';
-  const box = document.getElementById(boxId);
-  if (!box) return;
-  const cur = box.querySelector('.cursor');
-  if (cur) cur.parentElement.remove();
-  const ts = new Date().toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
-  const row = document.createElement('div');
-  row.className = 'll ' + level;
-  const tsSpan = document.createElement('span'); tsSpan.className = 'ts'; tsSpan.textContent = ts;
-  const lmSpan = document.createElement('span'); lmSpan.className = 'lm'; lmSpan.textContent = msg;
-  row.appendChild(tsSpan); row.appendChild(lmSpan);
-  box.appendChild(row);
-  box.scrollTop = box.scrollHeight;
-  while (box.children.length > 300) box.removeChild(box.firstChild);
-}
-
-function limpiarLog(boxId) {
-  const box = document.getElementById(boxId);
-  if (!box) return;
-  box.innerHTML = '<div class="ll info"><span class="ts">--:--:--</span><span class="lm">Log limpiado. <span class="cursor"></span></span></div>';
-}
-
-function copiarLog(boxId) {
-  const box = document.getElementById(boxId);
-  if (!box) return;
-  const lines = Array.from(box.children).map(function(l){ return l.textContent; }).join('\n');
-  navigator.clipboard.writeText(lines).then(function(){ toast('Log copiado','ok'); }).catch(function(){ toast('Error al copiar','error'); });
-}
-
-function setStatus(txt, state) {
-  document.getElementById('sLabel').textContent = txt;
-  document.getElementById('sdot').className = 'sdot' + (state ? ' ' + state : '');
-  const ct = document.getElementById('chestTxt');
-  const gg = document.getElementById('gearGroup');
-  if (ct) ct.textContent = (state === 'running') ? 'PROCESO' : 'LISTO';
-  if (gg) gg.style.opacity = (state === 'running') ? '1' : '0';
-  if (state === 'running') animGear();
-  else if (_gearRaf) { cancelAnimationFrame(_gearRaf); _gearRaf = null; }
-}
-
-var _gearAngle = 0, _gearRaf = null;
-function animGear() {
-  var g  = document.getElementById('gear');
-  var gg = document.getElementById('gearGroup');
-  if (!g || !gg || gg.style.opacity === '0') { _gearRaf = null; return; }
-  _gearAngle = (_gearAngle + 2) % 360;
-  g.setAttribute('transform','rotate('+_gearAngle+',60,41)');
-  _gearRaf = requestAnimationFrame(animGear);
-}
-
-// Generic job runner (shared between both apps)
-function makeJobRunner(cfg) {
-  // cfg: { runEndpoint, downloadName, logBoxId, statOkId, statErrId, heroMsgId,
-  //        jobIdRef (obj with .v), initPromiseRef (obj with .v),
-  //        onFinalize (callback), onReset (callback) }
-  var evtSource = null, finalized = false, fallbackId = null, uploading = false;
-
-  function initJob() {
-    if (cfg.initPromiseRef.v) return cfg.initPromiseRef.v;
-    cfg.initPromiseRef.v = fetch('/job/new', {method:'POST'})
-      .then(function(r){ return r.ok ? r.json() : Promise.reject(r.status); })
-      .then(function(d){ cfg.jobIdRef.v = d.job_id; })
-      .catch(function(e){
-        toast('No se pudo conectar: ' + e, 'error');
-        setTimeout(function(){ cfg.initPromiseRef.v = null; initJob(); }, 3000);
-      });
-    return cfg.initPromiseRef.v;
-  }
-
-  // RENDIMIENTO: resetear job existente es instantáneo (sin crear nuevo job_id)
-  function resetJob() {
-    if (!cfg.jobIdRef.v) return initJob();
-    return fetch('/job/reset', {
-      method: 'POST',
-      headers: {'Content-Type':'application/json'},
-      body: JSON.stringify({job_id: cfg.jobIdRef.v})
-    })
-    .then(function(r){ return r.json(); })
-    .then(function(d){
-      if (d.error) throw new Error(d.error);
-      cfg.jobIdRef.v = d.job_id; // puede ser el mismo o uno nuevo si expiró
-    })
-    .catch(function(){
-      // Fallback: crear nuevo job
-      cfg.initPromiseRef.v = null;
-      return initJob();
-    });
-  }
-
-  function resetRunState() {
-    cfg.onReset();
-    uploading = false;
-  }
-
-  function finalizeJob() {
-    if (finalized) return;
-    finalized = true;
-    if (fallbackId) { clearTimeout(fallbackId); fallbackId = null; }
-    fetch('/status/' + cfg.jobIdRef.v)
-      .then(function(r){ return r.json(); })
-      .then(function(s){
-        if (s.expired) {
-          toast('Sesión expirada. Recarga la página.', 'error');
-          cfg.jobIdRef.v = null; cfg.initPromiseRef.v = null;
-        } else if (s.zip_ready) {
-          cfg.onFinalize(true);
-          setStatus('Listo', 'done');
-          descargarZIPGeneric(cfg.jobIdRef.v, cfg.downloadName, cfg.dlBtnId);
-        } else if (s.error) {
-          logUI(cfg.logBoxId, 'Error: ' + s.error, 'error');
-          toast('Error: ' + s.error, 'error');
-          setStatus('Error', '');
-          cfg.onFinalize(false);
-        } else {
-          logUI(cfg.logBoxId, 'Proceso terminó sin generar ZIP', 'warn');
-          setStatus('Error', '');
-          cfg.onFinalize(false);
-        }
-      })
-      .catch(function(e){
-        logUI(cfg.logBoxId, 'Error verificando: ' + e.message, 'error');
-        setStatus('Error', '');
-        cfg.onFinalize(false);
-      })
-      .finally(function(){
-        resetRunState();
-        fetchB2Status();
-        if (evtSource) { evtSource.close(); evtSource = null; }
-      });
-  }
-
-  function run(fd) {
-    if (!cfg.jobIdRef.v) { toast('Sin sesión. Recarga.', 'error'); return; }
-    finalized = false; fallbackId = null; uploading = true;
-    setStatus('Procesando', 'running');
-    document.getElementById(cfg.logBoxId).innerHTML = '';
-    if (cfg.statOkId)  document.getElementById(cfg.statOkId).textContent  = '0';
-    if (cfg.statErrId) document.getElementById(cfg.statErrId).textContent = '0';
-
-    // SSE first
-    if (evtSource) evtSource.close();
-    evtSource = new EventSource('/stream/' + cfg.jobIdRef.v);
-    evtSource.onmessage = function(e) {
-      var d; try { d = JSON.parse(e.data); } catch { return; }
-      if (d.ping || d.connected) return;
-      if (d.msg === '__JOB_FINISHED__') { finalizeJob(); return; }
-      logUI(cfg.logBoxId, d.msg, d.tipo);
-      var m = d.msg.match(/Listo:\s*(\d+)\s+archivos/);
-      if (m && cfg.statOkId) document.getElementById(cfg.statOkId).textContent = m[1];
-      if (d.tipo === 'error' && cfg.statErrId) {
-        var el = document.getElementById(cfg.statErrId);
-        el.textContent = parseInt(el.textContent||'0',10) + 1;
-      }
-    };
-    evtSource.onerror = function(){ /* auto-reconnect */ };
-
-    // Send files
-    fd.append('job_id', cfg.jobIdRef.v);
-    fetch(cfg.runEndpoint, {method:'POST', body:fd})
-      .then(function(r){
-        if (r.status === 410) {
-          cfg.jobIdRef.v = null; cfg.initPromiseRef.v = null;
-          toast('Sesión renovada. Vuelve a intentarlo.', 'info');
-          setStatus('Listo',''); resetRunState();
-          if (evtSource){ evtSource.close(); evtSource=null; }
-          return null;
-        }
-        return r.json().then(function(data){
-          if (!r.ok || data.error) throw new Error(data.error || 'HTTP '+r.status);
-          if (data.warnings) data.warnings.forEach(function(w){ logUI(cfg.logBoxId,'⚠ '+w,'warn'); });
-          uploading = false;
-          fallbackId = setTimeout(function(){
-            fallbackId = null;
-            if (finalized) return;
-            fetch('/status/'+cfg.jobIdRef.v).then(function(r){return r.json();}).then(function(s){
-              if(s.done||s.zip_ready||s.error||s.expired) finalizeJob();
-            }).catch(function(){});
-          }, 45000);
-        });
-      })
-      .catch(function(err){
-        logUI(cfg.logBoxId,'Error: '+err.message,'error');
-        toast('Error: '+err.message,'error');
-        setStatus('Error',''); resetRunState();
-        if(evtSource){evtSource.close();evtSource=null;}
-      });
-  }
-
-  return { initJob: initJob, resetJob: resetJob, run: run };
-}
-
-function descargarZIPGeneric(jobId, downloadName, btnId) {
-  // Mostrar botón SIEMPRE primero como fallback si el browser bloquea el auto-download
-  if (btnId) {
-    var btn = document.getElementById(btnId);
-    if (btn) btn.style.display = 'flex';
-  }
-  fetch('/download/' + jobId)
-    .then(function(r){
-      if (r.status === 410) { toast('Sesión expirada. Usa el botón de descarga.', 'warn'); return null; }
-      if (!r.ok) throw new Error('ZIP no disponible (HTTP ' + r.status + ')');
-      return r.blob();
-    })
-    .then(function(blob){
-      if (!blob) return;
-      var url = URL.createObjectURL(blob);
-      var a   = document.createElement('a');
-      a.href  = url;
-      a.download = downloadName;
-      a.style.display = 'none';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(function(){ URL.revokeObjectURL(url); }, 10000);
-      toast('✅ Descargando ' + downloadName, 'ok');
-    })
-    .catch(function(e){
-      toast('No se pudo descargar automáticamente. Usa el botón verde.', 'warn');
-    });
-}
-
-// ── B2 status (MEJORA 4: actualiza ambos paneles) ─────────────────────────────
-function fetchB2Status() {
-  fetch('/b2-status').then(function(r){ return r.json(); }).then(function(d){
-    var pill  = document.getElementById('b2Pill');
-    var dot   = document.getElementById('b2Dot');
-    var label = document.getElementById('b2Label');
-    pill.style.display = 'flex';
-    if (d.configured && !d.error) {
-      dot.className = 'b2-dot connected'; label.textContent = 'B2 ✓';
-      var fc      = d.file_count;
-      var mb      = d.total_mb || '0';
-      var folders = d.files ? new Set(d.files.map(function(f){ return f.name.split('/')[0]; })).size : 0;
-      // Panel RenomBot
-      _setEl('b2Badge',   fc + ' archivos');
-      _setEl('b2Files',   fc);
-      _setEl('b2Size',    mb);
-      _setEl('b2Folders', folders);
-      // Panel FURIPSBot (MEJORA 4: mismo bucket compartido)
-      _setEl('b2BadgeF',   fc + ' archivos');
-      _setEl('b2FilesF',   fc);
-      _setEl('b2SizeF',    mb);
-      _setEl('b2FoldersF', folders);
-    } else {
-      dot.className = 'b2-dot error'; label.textContent = 'B2 ✗';
-      ['b2Badge','b2BadgeF'].forEach(function(id){ _setEl(id,'Sin config'); });
-      ['b2Files','b2Size','b2Folders','b2FilesF','b2SizeF','b2FoldersF'].forEach(function(id){ _setEl(id,'—'); });
-    }
-  }).catch(function(){});
-}
-function _setEl(id, val) { var el=document.getElementById(id); if(el) el.textContent=val; }
-
-// MEJORA 4: clearB2 es compartido — actualiza el log del bot activo
-function clearB2() {
-  // Detectar qué bot está activo para el log
-  var activeLog = document.getElementById('furipsApp').style.display === 'none' ? 'logBoxR' : 'logBoxF';
-  // Deshabilitar ambos botones de limpieza
-  ['clearB2Btn','clearB2BtnF'].forEach(function(id){
-    var btn = document.getElementById(id);
-    if(btn){ btn.disabled=true; btn.innerHTML='<i class="fas fa-spinner fa-pulse"></i> Limpiando...'; }
-  });
-  fetch('/clear-b2',{method:'POST'}).then(function(r){return r.json();}).then(function(d){
-    if(d.status==='already_running'){ toast('Limpieza ya en curso','warn'); _resetClearBtns(); return; }
-    logUI(activeLog,'🗑 Limpiando Backblaze...','info');
-    var poll = function(){
-      fetch('/clear-b2/status').then(function(r){return r.json();}).then(function(s){
-        if(s.running){setTimeout(poll,1500);return;}
-        var res=s.last_result;
-        if(res){
-          if(res.ok){ toast('🗑 '+res.deleted_count+' archivos eliminados','ok'); logUI(activeLog,'🗑 Backblaze limpio: '+res.deleted_count,'ok'); }
-          else { toast('⚠ Limpieza con errores','warn'); }
-        }
-        fetchB2Status();
-        _resetClearBtns();
-      }).catch(function(){ _resetClearBtns(); });
-    };
-    setTimeout(poll,1500);
-  }).catch(function(e){
-    toast('Error: '+e.message,'error');
-    _resetClearBtns();
-  });
-}
-function _resetClearBtns() {
-  ['clearB2Btn','clearB2BtnF'].forEach(function(id){
-    var btn = document.getElementById(id);
-    if(btn){ btn.disabled=false; btn.innerHTML='<i class="fas fa-trash-alt"></i> Limpiar Todo (Backblaze + Memoria)'; }
-  });
-}
-
-// MEJORA 3: descarga vía URL pre-firmada de Backblaze (descarga directa, sin pasar por el servidor)
-function descargarConPresign(key, downloadName, fallbackJobId, fallbackBtnId) {
-  fetch('/b2-presign/' + encodeURIComponent(key))
-    .then(function(r){ if(!r.ok) throw new Error(r.status); return r.json(); })
-    .then(function(d){
-      var a = document.createElement('a');
-      a.href = d.url; a.download = downloadName; a.style.display='none';
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      toast('✅ Descarga directa desde Backblaze (' + Math.round(d.expires_in/60) + ' min)', 'ok');
-    })
-    .catch(function(){
-      // Fallback silencioso: descarga clásica via servidor
-      descargarZIPGeneric(fallbackJobId, downloadName, fallbackBtnId);
-    });
-}
-
-// ═══════════════════════════════════════
-// RENOMBOT
-// ═══════════════════════════════════════
-var rFilesData = [];
-var rJobRef    = {v:null};
-var rInitRef   = {v:null};
-
-var rJob = makeJobRunner({
-  runEndpoint:    '/run',
-  downloadName:   'Renombrado.zip',
-  dlBtnId:        'dlBtn',
-  logBoxId:       'logBoxR',
-  statOkId:       'sOk',
-  statErrId:      'sErr',
-  jobIdRef:       rJobRef,
-  initPromiseRef: rInitRef,
-  onFinalize: function(ok) {
-    document.getElementById('dlBtn').style.display = ok ? 'flex' : 'none';
-  },
-  onReset: function() {
-    var btn = document.getElementById('runBtn');
-    btn.disabled = false;
-    btn.innerHTML = '<i class="fas fa-magic"></i> Renombrar y descargar ZIP';
-  }
-});
-
-function isJunkSeg(s) {
-  if (!s) return true;
-  var low = s.toLowerCase();
-  if (low.startsWith('descargamasiva-')) return true;
-  if (/^\d{8,}$/.test(s)) return true;
-  if (['downloads','descargas','temp','tmp','desktop','documents'].includes(low)) return true;
-  return false;
-}
-function getRootOf(path) {
-  var parts = path.split('/');
-  return parts.find(function(p){ return p && !isJunkSeg(p); }) || parts[0] || '';
-}
-function renamePrev(name, isZip) {
-  var n = isZip ? name.replace(/\.zip$/i,'') : name;
-  var parts = n.split('-');
-  return parts.length > 1 ? parts[parts.length-1] : n;
-}
-
-function rRender() {
-  var chips    = document.getElementById('chips');
-  var prevList = document.getElementById('prevList');
-  var prevCnt  = document.getElementById('prevCount');
-  var sTotal   = document.getElementById('sTotal');
-  var heroMsg  = document.getElementById('heroMsg');
-
-  var roots = new Map();
-  rFilesData.forEach(function(f){
-    var root = getRootOf(f.path);
-    if (root && !roots.has(root)) roots.set(root, {isZip: f.file.name.toLowerCase().endsWith('.zip')});
-  });
-
-  sTotal.textContent  = roots.size;
-  prevCnt.textContent = roots.size + ' carpeta' + (roots.size === 1 ? '' : 's');
-  heroMsg.textContent = roots.size ? roots.size + ' elemento(s) cargado(s)' : 'Esperando elementos';
-
-  if (!roots.size) {
-    chips.innerHTML    = '<span class="chips-empty">Sin elementos</span>';
-    prevList.innerHTML = '<div class="prev-empty">Agrega carpetas o ZIPs para ver la vista previa</div>';
-    return;
-  }
-
-  chips.innerHTML = Array.from(roots.entries()).map(function(entry){
-    var name=entry[0], info=entry[1];
-    return '<div class="chip'+(info.isZip?' zip':'')+'"><i class="fas '+(info.isZip?'fa-file-zipper':'fa-folder')+'" style="font-size:10px;color:'+(info.isZip?'#8b5cf6':'#f59e0b')+'"></i><span title="'+esc(name)+'">'+esc(name)+'</span><button class="chip-x" onclick="rRemoveRoot(\''+esc(name).replace(/'/g,"&#39;")+'\')">✕</button></div>';
-  }).join('');
-
-  prevList.innerHTML = Array.from(roots.entries()).map(function(entry){
-    var name=entry[0], info=entry[1];
-    var newName = renamePrev(name, info.isZip);
-    return '<div class="prev-row"><span class="prev-old" title="'+esc(name)+'">'+esc(name)+'</span><span class="prev-arr">→</span><span class="prev-new">'+esc(newName)+'</span><span class="prev-badge">carpeta</span></div>';
-  }).join('');
-}
-
-function rRemoveRoot(root) {
-  rFilesData = rFilesData.filter(function(f){ return getRootOf(f.path) !== root; });
-  rRender(); logUI('logBoxR','Eliminado: '+root,'warn');
-}
-
-// Drag & drop RenomBot
-function doDrag(e, a) {
-  e.preventDefault();
-  var dz = document.getElementById('dropZone');
-  if (a==='over') dz.classList.add('over');
-  if (a==='leave') dz.classList.remove('over');
-  if (a==='drop') { dz.classList.remove('over'); rHandleDrop(e); }
-}
-
-async function rTraverseDir(entry, relPath) {
-  var np = relPath ? relPath+'/'+entry.name : entry.name;
-  if (entry.isDirectory) {
-    var reader = entry.createReader(), all = [];
-    while (true) {
-      var batch = await new Promise(function(res,rej){ reader.readEntries(res,rej); });
-      if (!batch.length) break;
-      all = all.concat(batch);
-    }
-    for (var i=0;i<all.length;i++) await rTraverseDir(all[i],np);
-  } else if (entry.isFile) {
-    var file = await new Promise(function(res){ entry.file(res); });
-    rFilesData.push({path:np,file:file});
-  }
-}
-
-async function rHandleDrop(e) {
-  var items = e.dataTransfer.items, added = 0;
-  for (var i=0;i<items.length;i++) {
-    var entry = items[i].webkitGetAsEntry();
-    if (!entry) continue;
-    if (entry.isDirectory) { await rTraverseDir(entry,''); added++; }
-    else if (entry.isFile) {
-      var file = await new Promise(function(res){ entry.file(res); });
-      if (file.name.toLowerCase().endsWith('.zip')) { rFilesData.push({path:file.name,file:file}); added++; }
-      else logUI('logBoxR','Ignorado (no es ZIP): '+file.name,'warn');
-    }
-  }
-  if (added) { rRender(); logUI('logBoxR',added+' elemento(s) agregado(s)','ok'); }
-}
-
-document.getElementById('folderInput').addEventListener('change', function(){
-  if (!this.files.length) return;
-  for (var i=0;i<this.files.length;i++) rFilesData.push({path:this.files[i].webkitRelativePath||this.files[i].name, file:this.files[i]});
-  rRender(); logUI('logBoxR','Carpeta agregada ('+this.files.length+' archivos)','ok');
-  this.value='';
-});
-
-document.getElementById('zipInput').addEventListener('change', function(){
-  var n=0;
-  for (var i=0;i<this.files.length;i++){
-    if(this.files[i].name.toLowerCase().endsWith('.zip')){ rFilesData.push({path:this.files[i].name,file:this.files[i]}); n++; }
-  }
-  if(n){ rRender(); logUI('logBoxR',n+' ZIP(s) agregado(s)','ok'); }
-  this.value='';
-});
-
-document.getElementById('clearBtn').onclick = function(){
-  rFilesData=[]; rRender();
-  document.getElementById('dlBtn').style.display='none';
-  document.getElementById('sOk').textContent='0';
-  document.getElementById('sErr').textContent='0';
-  logUI('logBoxR','Lista limpiada','info');
-};
-
-function descargarZIP() { descargarZIPGeneric(rJobRef.v, 'Renombrado.zip', 'dlBtn'); }
-
-document.getElementById('runBtn').addEventListener('click', async function(){
-  if (!rFilesData.length) { toast('Agrega al menos un elemento','warn'); return; }
-
-  var btn = document.getElementById('runBtn');
-  btn.disabled=true; btn.innerHTML='<i class="fas fa-spinner fa-pulse"></i> Preparando...';
-
-  // RENDIMIENTO: resetear job existente es ~10x más rápido que crear uno nuevo
-  if (!rJobRef.v) {
-    await rJob.initJob();
-  } else {
-    await rJob.resetJob();
-  }
-  if (!rJobRef.v) { toast('No se pudo conectar. Recarga.','error'); btn.disabled=false; btn.innerHTML='<i class="fas fa-magic"></i> Renombrar y descargar ZIP'; return; }
-
-  btn.innerHTML='<i class="fas fa-spinner fa-pulse"></i> Procesando...';
-  document.getElementById('dlBtn').style.display='none';
-
-  var fd = new FormData();
-  rFilesData.forEach(function(item,i){
-    fd.append('file_'+i, item.file, item.file.name);
-    fd.append('path_'+i, item.path);
-  });
-  rJob.run(fd);
-});
-
-// ═══════════════════════════════════════
-// FURIPSBOT
-// ═══════════════════════════════════════
-var fFilesData = [];
-var fJobRef    = {v:null};
-var fInitRef   = {v:null};
-
-var fJob = makeJobRunner({
-  runEndpoint:    '/furips/run',
-  downloadName:   'FURIPS_Renombrados.zip',
-  dlBtnId:        'furipDlBtn',
-  logBoxId:       'logBoxF',
-  statOkId:       'fOk',
-  statErrId:      'fErr',
-  jobIdRef:       fJobRef,
-  initPromiseRef: fInitRef,
-  onFinalize: function(ok) {
-    document.getElementById('furipDlBtn').style.display = ok ? 'flex' : 'none';
-  },
-  onReset: function() {
-    var btn = document.getElementById('furipRunBtn');
-    btn.disabled = false;
-    btn.innerHTML = '<i class="fas fa-wand-magic-sparkles"></i> Renombrar y descargar ZIP';
-  }
-});
-
-function furipRender() {
-  var prevList = document.getElementById('furipPrevList');
-  var prevCnt  = document.getElementById('furipPrevCount');
-  var fTotal   = document.getElementById('fTotal');
-  var heroMsg  = document.getElementById('furipsMsg');
-  var loaded   = document.getElementById('furipLoaded');
-
-  if (!fFilesData.length) {
-    loaded.style.display='none';
-    fTotal.textContent='0'; heroMsg.textContent='Esperando carpeta de facturas';
-    prevList.innerHTML='<div class="prev-empty">Carga una carpeta para ver la vista previa</div>';
-    prevCnt.textContent='0 archivos';
-    return;
-  }
-
-  // Agrupar por factura
-  var facturas = new Map();
-  fFilesData.forEach(function(f){
-    var parts = f.path.split('/').filter(function(p){return p;});
-    if (parts.length >= 2) {
-      var factura=parts[parts.length-2], fname=parts[parts.length-1];
-      if (!facturas.has(factura)) facturas.set(factura,[]);
-      facturas.get(factura).push(fname);
-    }
-  });
-
-  var rootName = fFilesData[0] ? (fFilesData[0].path.split('/').filter(function(p){return p;})[0]||'—') : '—';
-  document.getElementById('furipFolderName').textContent = rootName;
-  document.getElementById('furipFileCount').textContent = fFilesData.length+' archivos en '+facturas.size+' factura'+(facturas.size!==1?'s':'');
-  loaded.style.display='block';
-
-  fTotal.textContent=facturas.size;
-  heroMsg.textContent=facturas.size+' factura'+(facturas.size!==1?'s':'')+' cargada'+(facturas.size!==1?'s':'');
-
-  var rows=[], shown=0;
-  facturas.forEach(function(files, factura){
-    files.forEach(function(fname){
-      if(shown>=30) return;
-      var dot=fname.lastIndexOf('.'), stem=dot>-1?fname.slice(0,dot):fname, ext=dot>-1?fname.slice(dot):'';
-      var newName=factura+'_'+stem+ext;
-      rows.push('<div class="prev-row"><span class="prev-old" title="'+esc(fname)+'">'+esc(fname)+'</span><span class="prev-arr">→</span><span class="prev-new purple">'+esc(newName)+'</span><span class="prev-badge purple">'+esc(factura)+'</span></div>');
-      shown++;
-    });
-  });
-  if (fFilesData.length > shown) rows.push('<div class="prev-empty" style="padding:.5rem 1rem">… y '+(fFilesData.length-shown)+' archivos más</div>');
-  prevList.innerHTML=rows.join('');
-  prevCnt.textContent=fFilesData.length+' archivos';
-}
-
-function furipClear() {
-  fFilesData=[]; furipRender();
-  document.getElementById('fOk').textContent='0';
-  document.getElementById('fErr').textContent='0';
-  logUI('logBoxF','Lista limpiada','info');
-}
-
-function furipDescargar() { descargarZIPGeneric(fJobRef.v,'FURIPS_Renombrados.zip','furipDlBtn'); }
-
-// Drag & drop FURIPSBot
-function furipDrag(e, a) {
-  e.preventDefault();
-  var dz = document.getElementById('furipsDrop');
-  if (a==='over') dz.classList.add('over');
-  if (a==='leave') dz.classList.remove('over');
-  if (a==='drop') { dz.classList.remove('over'); furipHandleDrop(e); }
-}
-
-async function furipTraverseDir(entry, relPath) {
-  var np = relPath ? relPath+'/'+entry.name : entry.name;
-  if (entry.isDirectory) {
-    var reader=entry.createReader(), all=[];
-    while(true){
-      var batch=await new Promise(function(res,rej){reader.readEntries(res,rej);});
-      if(!batch.length) break;
-      all=all.concat(batch);
-    }
-    for(var i=0;i<all.length;i++) await furipTraverseDir(all[i],np);
-  } else if (entry.isFile) {
-    var file=await new Promise(function(res){entry.file(res);});
-    fFilesData.push({path:np,file:file});
-  }
-}
-
-async function furipHandleDrop(e) {
-  fFilesData=[];
-  var items=e.dataTransfer.items;
-  for(var i=0;i<items.length;i++){
-    var entry=items[i].webkitGetAsEntry();
-    if(!entry) continue;
-    if(entry.isDirectory){ await furipTraverseDir(entry,''); }
-    else if(entry.isFile){
-      var file=await new Promise(function(res){entry.file(res);});
-      if(file.name.toLowerCase().endsWith('.zip')) fFilesData.push({path:file.name,file:file});
-    }
-  }
-  furipRender();
-  if(fFilesData.length) logUI('logBoxF',fFilesData.length+' archivos cargados','ok');
-}
-
-document.getElementById('furipFolderInput').addEventListener('change', function(){
-  if(!this.files.length) return;
-  fFilesData=[];
-  for(var i=0;i<this.files.length;i++) fFilesData.push({path:this.files[i].webkitRelativePath||this.files[i].name,file:this.files[i]});
-  furipRender(); logUI('logBoxF','Carpeta cargada: '+this.files.length+' archivos','ok');
-  this.value='';
-});
-
-document.getElementById('furipZipInput').addEventListener('change', function(){
-  if(!this.files.length) return;
-  // MEJORA 2: múltiples ZIPs — acumular en lugar de reemplazar
-  var added = 0;
-  for(var i=0;i<this.files.length;i++){
-    if(this.files[i].name.toLowerCase().endsWith('.zip')){
-      fFilesData.push({path:this.files[i].name, file:this.files[i]});
-      added++;
-    }
-  }
-  if(added){ furipRender(); logUI('logBoxF', added+' ZIP(s) cargado(s)','ok'); }
-  this.value='';
-});
-
-document.getElementById('furipRunBtn').addEventListener('click', async function(){
-  if (!fFilesData.length) { toast('Carga una carpeta primero','warn'); return; }
-
-  var btn = document.getElementById('furipRunBtn');
-  btn.disabled=true; btn.innerHTML='<i class="fas fa-spinner fa-pulse"></i> Preparando...';
-
-  // RENDIMIENTO: resetear job existente es ~10x más rápido que crear uno nuevo
-  if (!fJobRef.v) {
-    await fJob.initJob();
-  } else {
-    await fJob.resetJob();
-  }
-  if (!fJobRef.v) { toast('No se pudo conectar. Recarga.','error'); btn.disabled=false; btn.innerHTML='<i class="fas fa-wand-magic-sparkles"></i> Renombrar y descargar ZIP'; return; }
-
-  btn.innerHTML='<i class="fas fa-spinner fa-pulse"></i> Procesando...';
-  document.getElementById('furipDlBtn').style.display='none';
-
-  var fd=new FormData();
-  fFilesData.forEach(function(item,i){
-    fd.append('file_'+i,item.file,item.file.name);
-    fd.append('path_'+i,item.path);
-  });
-  fJob.run(fd);
-});
-
-// ── Init ─────────────────────────────────────
-document.addEventListener('DOMContentLoaded', function(){
-  rJob.initJob();
-  fJob.initJob();
-  fetchB2Status();
-  setInterval(fetchB2Status, 30000);
-});
-
-window.addEventListener('beforeunload', function(e){
-  // warn if either app is uploading (can't easily track now, skip)
-});
-</script>
+{# Ventana: cómo guardar el número de factura (se abre al pulsar «Descargar ZIP») #}
+<div class="modal-back hidden" id="{{ p }}-modeModal">
+  <div class="modal mode" role="dialog" aria-modal="true" aria-labelledby="{{ p }}-modeTitle">
+    <div class="modal-head">
+      <span class="head-ic"><i class="fa-solid fa-file-arrow-down"></i></span>
+      <div class="head-txt">
+        <h3 id="{{ p }}-modeTitle">¿Cómo quieres guardar el número de factura?</h3>
+        <p>Tus facturas traen un guion en el número. Elige cómo se escribirá en el nombre de cada carpeta y de los archivos que lleven ese número.</p>
+      </div>
+      <button class="x" data-close="{{ p }}-modeModal" type="button" aria-label="Cerrar"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div class="modal-body" id="{{ p }}-choiceWrap">
+      <div class="choice" id="{{ p }}-choice">
+        <label data-mode="con">
+          <input type="radio" name="{{ p }}-mode" value="con">
+          <div class="c-title"><i class="fa-solid fa-circle-check"></i> Con guion</div>
+          <div class="c-ex" id="{{ p }}-exCon">72-59802</div>
+          <div class="c-txt">Queda igual que en el documento. <b>Elígela si tu sistema espera ver el guion.</b></div>
+        </label>
+        <label data-mode="sin">
+          <input type="radio" name="{{ p }}-mode" value="sin">
+          <div class="c-title"><i class="fa-solid fa-circle-check"></i> Sin guion</div>
+          <div class="c-ex" id="{{ p }}-exSin">7259802</div>
+          <div class="c-txt">Los números quedan pegados. <b>Elígela si tu sistema da error con los guiones.</b></div>
+        </label>
+      </div>
+      <div class="info-box"><i class="fa-solid fa-circle-info"></i> <span>¿Te equivocaste? No pasa nada: después de descargar puedes cambiar de opción y bajar el ZIP otra vez.</span></div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn-ghost" data-close="{{ p }}-modeModal" type="button">Cancelar</button>
+      <button class="btn-solid" id="{{ p }}-modeGo" type="button"><i class="fa-solid fa-download"></i> <span>Descargar ZIP con guion</span></button>
+    </div>
+  </div>
+</div>
+
+</div>
+{% endmacro %}
+
+<header class="topbar">
+  <div class="topbar-brand"><img src="/static/SIS-top.png" alt="SIS — Servicios Integrales en Sistemas" class="topbar-logo"></div>
+  <div class="topbar-divider"></div>
+  <div class="topbar-title">
+    <div class="topbar-name">Herramientas</div>
+    <div class="topbar-sub">Servicios Integrales en Sistemas</div>
+  </div>
+
+  <div class="topbar-right">
+    <div class="app-switcher">
+      <button class="app-tab active" id="tabRenom" data-app="r" type="button"><i class="fa-solid fa-pen"></i> RenomBot</button>
+      <button class="app-tab" id="tabFurips" data-app="f" type="button"><i class="fa-solid fa-file-invoice"></i> FURIPSBot</button>
+    </div>
+    <span class="topbar-sep"></span>
+    <div class="pill b2pill {% if not b2_configured %}off{% elif b2_upload %}on{% else %}idle{% endif %}" id="b2Pill" title="{% if not b2_configured %}Copias de respaldo en la nube: sin conexión{% elif b2_upload %}Copias de respaldo en la nube: activadas{% else %}Copias de respaldo en la nube: apagadas{% endif %}"><span class="b2dot"></span> B2 <i class="fa-solid fa-check"></i></div>
+    <div class="pill status"><div class="sdot" id="sdot"></div><span id="sLabel">Listo</span></div>
+    {% if auth_on %}
+    <form method="post" action="/logout" style="margin:0"><button class="pill" type="submit" title="Cerrar mi sesión"><i class="fa-solid fa-right-from-bracket"></i> Salir</button></form>
+    {% endif %}
+    <button class="pill round" id="helpBtn" type="button" title="Cómo se usa (manual de usuario)" aria-label="Cómo se usa"><i class="fa-solid fa-question"></i></button>
+  </div>
+</header>
+
+<div id="toastBox"></div>
+
+{{ panel('r', 'renom') }}
+{{ panel('f', 'furips') }}
+
+<div class="modal-back hidden" id="helpModal">
+  <div class="modal" role="dialog" aria-modal="true" aria-label="Manual de usuario">
+    <div class="modal-head"><span class="head-ic"><i class="fa-solid fa-circle-question"></i></span><div class="head-txt"><h3>Manual de usuario <span class="version-tag">v{{ version }}</span></h3></div><button class="x" data-close="helpModal" type="button" aria-label="Cerrar"><i class="fa-solid fa-xmark"></i></button></div>
+    <div class="modal-body">{% include '_ayuda.html' %}</div>
+    <div class="modal-foot"><button class="btn-solid" data-close="helpModal" type="button">Entendido</button></div>
+  </div>
+</div>
+
+<div class="modal-back hidden" id="confirmModal">
+  <div class="modal small" role="dialog" aria-modal="true">
+    <div class="modal-head"><span class="head-ic warn"><i class="fa-solid fa-triangle-exclamation"></i></span><div class="head-txt"><h3 id="confirmTitle">¿Seguro?</h3></div></div>
+    <div class="modal-body" id="confirmText"></div>
+    <div class="modal-foot">
+      <button class="btn-ghost" id="confirmNo" type="button">No, cancelar</button>
+      <button class="btn-solid red" id="confirmYes" type="button">Sí, continuar</button>
+    </div>
+  </div>
+</div>
+
+<script src="/static/app.js?v={{ version }}"></script>
 </body>
 </html>
