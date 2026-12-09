@@ -118,6 +118,21 @@ def test_4xx_sale_como_warn_y_sin_stack(client, cap):
     assert x["level"] == "warn" and "stack" not in x
 
 
+def test_ruta_vieja_404_avisa_pantalla_desactualizada(client, cap):
+    """Caso real visto en Railway: una pestaña vieja llamaba a /job/reset, /stream/… y /run (ya no existen)."""
+    for metodo, ruta in (("post", "/job/reset"), ("get", "/stream/abc123"), ("post", "/run")):
+        r = getattr(client, metodo)(ruta)
+        assert r.status_code == 404 and "Ctrl + F5" in (r.get_json() or {}).get("error", "")
+    x = [l for l in cap.lineas if l.get("path") == "/run"][0]
+    assert x["level"] == "warn" and "Ctrl + F5" in x["hint"]
+
+
+def test_sondeos_no_llenan_el_log(client, cap):
+    client.get("/b2-status"); client.get("/clear-b2/status")
+    sondeos = [l for l in cap.lineas if l.get("path") in ("/b2-status", "/clear-b2/status")]
+    assert sondeos and all(l["level"] == "debug" for l in sondeos)
+
+
 # ─── integraciones (Backblaze) ──────────────────────────────────────────────
 def _cliente_error(codigo, http):
     from botocore.exceptions import ClientError

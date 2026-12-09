@@ -1,4 +1,4 @@
-# RenomBot · SIS — Manual de usuario (v4.2.0)
+# RenomBot · SIS — Manual de usuario (v4.2.1)
 
 > Este mismo manual (la parte de uso) está dentro de la app: botón **Cómo se usa** arriba a la derecha.
 > Este archivo agrega las partes de instalación y mantenimiento.
@@ -129,7 +129,7 @@ Si **ninguna** factura de la carga tiene guion, la ventana no aparece y el ZIP b
 
 ```bash
 git add -A
-git commit -m "RenomBot v4.2.0: diseño igual al modelo, boton unico, panel Backblaze, log JSON para Railway"
+git commit -m "RenomBot v4.2.1: ajustes del log de Railway tras la primera prueba"
 git push origin main
 ```
 
@@ -140,7 +140,7 @@ Este proyecto **no usa «releases» de GitHub**: basta con `git push`.
 ```bash
 python -m venv .venv && .venv\Scripts\activate        # en Mac/Linux: source .venv/bin/activate
 pip install -r requirements-dev.txt
-python -m pytest -q tests                             # 73 pruebas automáticas
+python -m pytest -q tests                             # 75 pruebas automáticas
 set COOKIE_SECURE=0 & python app.py                   # abre http://localhost:5000 (sin clave)
 ```
 
@@ -170,6 +170,10 @@ set COOKIE_SECURE=0 & python app.py                   # abre http://localhost:50
 ---
 
 ## 10. Novedades
+
+### v4.2.1
+- **Ajustes tras revisar el log real de Railway:** los sondeos de Backblaze (que la pantalla repite cada ~20 s) ya no llenan el log (salen solo con `LOG_LEVEL=DEBUG`).
+- **Pestaña vieja:** si alguien tenía la página abierta de una versión anterior, ahora ve «Esta pantalla quedó desactualizada… recarga con Ctrl + F5» en vez de un error confuso, y el log lo marca con una pista.
 
 ### v4.2.0
 - **Pantalla igual al modelo:** barra superior con olas y logo de SIS, robot con engranajes y contadores Total / OK / Avisos, tarjeta «Cargar elementos», panel oscuro de Backblaze B2, vista previa de carpetas renombradas y terminal oscura. Colores del Dashboard de Radicación y del logo de SIS.

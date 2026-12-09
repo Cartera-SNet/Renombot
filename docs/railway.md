@@ -46,6 +46,7 @@ Nunca aparecen claves, contraseñas ni textos de formularios: se tapan con `***`
 | … `tipo: sin_saldo` | La cuenta de Backblaze llegó a su tope o está sin pago. | Revisa la cuenta en Backblaze. |
 | … `tipo: proveedor_caido` | Backblaze tiene una caída (error 5xx de ellos). | Espera; la app sigue funcionando sin copias. |
 | … `tipo: sin_red` | No hay conexión con Backblaze (red, DNS o tiempo agotado). | Revisa `B2_ENDPOINT`; si está bien, espera y reintenta. |
+| `warn`: `POST /run → 404`, `GET /stream/… → 404`, `POST /job/reset → 404` | Alguien tiene abierta una pestaña con una versión **vieja** de la página (esas rutas eran de versiones anteriores). | Pídele recargar con Ctrl + F5. No es un fallo del servidor. |
 | `warn`: `Backblaze está a medias` | Faltan algunas de las 3 variables B2. | Agrega las que faltan o borra las otras. |
 | `warn`: `Sin clave de acceso` | No hay `APP_PASSWORD`: cualquiera con el enlace entra. | Crea `APP_PASSWORD` si no debe ser público. |
 | `warn`: `No hay SECRET_KEY` | Las sesiones se firman con una clave derivada de `APP_PASSWORD`. | Opcional: crea `SECRET_KEY` larga y al azar. |

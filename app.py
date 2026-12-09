@@ -49,7 +49,7 @@ import logjson
 from engine import Entry, JobTooBig, Limits, Stage, build_zip, ingest_upload, make_plan
 from naming import MODE_CON, MODE_SIN, VALID_MODES, invoice_forms, is_junk_segment
 
-APP_VERSION = "4.2.0"
+APP_VERSION = "4.2.1"
 
 # ─── Registro (log): una línea JSON por evento; ver docs/railway.md ──────────
 logjson.configurar()
@@ -450,6 +450,7 @@ def _log_error(mensaje: str, exc: BaseException, status: Optional[int] = None, *
 
 
 _RUTAS_CALADAS = ("/health", "/static/", "/favicon.ico")
+_RUTAS_SONDEO = ("/b2-status", "/clear-b2/status")
 
 
 @app.before_request
@@ -520,15 +521,19 @@ def _linea_de_peticion(resp: Response) -> Response:
         nivel = logging.ERROR
     elif st >= 400:
         nivel = logging.WARNING
-    elif request.path.startswith(_RUTAS_CALADAS) or "/state" in request.path:
-        nivel = logging.DEBUG          # sondeos y archivos fijos: solo con LOG_LEVEL=DEBUG
+    elif request.path.startswith(_RUTAS_CALADAS) or request.path in _RUTAS_SONDEO or "/state" in request.path:
+        nivel = logging.DEBUG          # sondeos (la pantalla los repite cada ~20 s) y archivos fijos: solo con LOG_LEVEL=DEBUG
     else:
         nivel = logging.INFO
     if st >= 500 and not getattr(g, "ya_registrado", False):
         log.log(nivel, "Respuesta de error del servidor", extra={**_campos_peticion(), "status": st, "ms": ms,
                 "cause": "el servidor devolvió un error 5xx sin excepción", "hint": "Busca arriba, con el mismo requestId, la línea con la causa."})
     else:
-        log.log(nivel, f"{request.method} {request.path} → {st}", extra={**_campos_peticion(), "status": st, "ms": ms})
+        extra = {**_campos_peticion(), "status": st, "ms": ms}
+        if st == 404:
+            extra["hint"] = ("Esa ruta no existe en esta versión. Si se repite desde un mismo usuario, casi siempre es una pestaña "
+                             "abierta con una versión vieja de la página: pedirle que recargue con Ctrl + F5.")
+        log.log(nivel, f"{request.method} {request.path} → {st}", extra=extra)
     return resp
 
 
@@ -904,8 +909,9 @@ def _too_large(_e):
 
 @app.errorhandler(404)
 def _not_found(_e):
-    if request.method != "GET" or request.path.startswith(("/job/", "/api/")):
-        return jsonify({"error": "No se encontró lo que pediste."}), 404
+    if request.method != "GET" or request.path.startswith(("/job/", "/api/", "/stream/")):
+        return jsonify({"error": "Esta pantalla quedó desactualizada (la herramienta se actualizó mientras la tenías abierta). "
+                                 "Recarga la página con Ctrl + F5 y vuelve a intentarlo; tus archivos originales no se tocaron."}), 404
     return "Página no encontrada", 404
 
 
