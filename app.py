@@ -49,7 +49,7 @@ import logjson
 from engine import Entry, JobTooBig, Limits, Stage, build_zip, ingest_upload, make_plan
 from naming import MODE_CON, MODE_SIN, VALID_MODES, invoice_forms, is_junk_segment
 
-APP_VERSION = "4.2.1"
+APP_VERSION = "4.2.2"
 
 # ─── Registro (log): una línea JSON por evento; ver docs/railway.md ──────────
 logjson.configurar()

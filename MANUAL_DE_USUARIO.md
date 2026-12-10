@@ -1,4 +1,4 @@
-# RenomBot · SIS — Manual de usuario (v4.2.1)
+# RenomBot · SIS — Manual de usuario (v4.2.2)
 
 > Este mismo manual (la parte de uso) está dentro de la app: botón **Cómo se usa** arriba a la derecha.
 > Este archivo agrega las partes de instalación y mantenimiento.
@@ -129,7 +129,7 @@ Si **ninguna** factura de la carga tiene guion, la ventana no aparece y el ZIP b
 
 ```bash
 git add -A
-git commit -m "RenomBot v4.2.1: ajustes del log de Railway tras la primera prueba"
+git commit -m "RenomBot v4.2.2: se quita el aviso de abandonar la página al descargar"
 git push origin main
 ```
 
@@ -170,6 +170,9 @@ set COOKIE_SECURE=0 & python app.py                   # abre http://localhost:50
 ---
 
 ## 10. Novedades
+
+### v4.2.2
+- **Sin aviso de «¿Salir del sitio?»:** al pulsar «Renombrar y descargar ZIP» el ZIP se descarga directo, sin ventana extra del navegador. Antes ese aviso salía porque la página se protegía de cerrarse por accidente mientras trabajaba; esa protección se quitó.
 
 ### v4.2.1
 - **Ajustes tras revisar el log real de Railway:** los sondeos de Backblaze (que la pantalla repite cada ~20 s) ya no llenan el log (salen solo con `LOG_LEVEL=DEBUG`).

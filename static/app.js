@@ -602,11 +602,6 @@ closable.forEach(function (id) {
   $(id).addEventListener('click', function (e) { if (e.target === $(id)) $(id).classList.add('hidden'); });
 });
 
-// No cerrar la pestaña por accidente mientras sube o arma
-window.addEventListener('beforeunload', function (e) {
-  if (botR.busy() || botF.busy()) { e.preventDefault(); e.returnValue = ''; }
-});
-
 // Panel de respaldo en la nube (Backblaze B2): está en las dos herramientas y muestra lo mismo
 var B2 = { on: false };
 function b2Each(fn) { ['r', 'f'].forEach(fn); }
